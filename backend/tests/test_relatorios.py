@@ -26,7 +26,7 @@ from app.models import (
     Registro,
     Usuario,
 )
-from app.relatorios_dados import codigo_do_desenho, item_sem_dimensoes
+from app.relatorios_dados import codigo_do_desenho, item_sem_dimensoes, padronizar_codigo_desenho
 
 LOTE_PIN = {"numero": "26-4-900001", "op": "900001", "tipo": "PIN", "corrida": "M999/26", "coditem": "1234567"}
 
@@ -317,6 +317,20 @@ def test_item_e_desenho_do_cabecalho_sem_dimensoes():
     assert codigo_do_desenho("INSTR. CONTROLE TRAVAMENTO DES ABC-DE-XYZ1-PIN-18-22 REV 0") == "ABC-DE-XYZ1-PIN-18-22 REV 0"
     assert codigo_do_desenho("INSTR. CONTROLE TRAVAMENTO ABC-DE-XYZ-BOX-18-22 REV 0") == "ABC-DE-XYZ-BOX-18-22 REV 0"
     assert codigo_do_desenho("DESENHO SEM CODIGO") == "DESENHO SEM CODIGO"  # sem código reconhecível: o nome inteiro
+
+
+def test_codigo_do_desenho_sem_hifens_sai_no_padrao_dos_outros():
+    """Só na geração do relatório: o nome do arquivo do desenho não muda."""
+    assert padronizar_codigo_desenho("ABCARK32NF36 REV 0", "ARK") == "ABC-ARK-32NF-36 REV 0"
+    assert padronizar_codigo_desenho("ABCARK1824 REV 3", "ARK") == "ABC-ARK-18-24 REV 3"
+    assert padronizar_codigo_desenho("abcpin1822", "PIN") == "abc-pin-18-22"  # sem revisão; mantém maiúsculas/minúsculas
+    assert padronizar_codigo_desenho("ARK1824 REV 1", "ARK") == "ARK-18-24 REV 1"  # sem prefixo
+    # já com hífen, sem o tipo, ou medida que não está em pares de algarismos: como está escrito
+    assert padronizar_codigo_desenho("ABC-DE-XYZ1-PIN-18-22 REV 0", "PIN") == "ABC-DE-XYZ1-PIN-18-22 REV 0"
+    assert padronizar_codigo_desenho("ABCDEF99XY99 REV 0", "ARK") == "ABCDEF99XY99 REV 0"
+    assert padronizar_codigo_desenho("ABCARK123 REV 0", "ARK") == "ABCARK123 REV 0"
+    assert padronizar_codigo_desenho("ABCARK1824 REV 0", "BOX") == "ABCARK1824 REV 0"
+    assert padronizar_codigo_desenho("", "ARK") == ""
 
 
 def test_rip35_do_ark_com_figura_item_desenho_cargo_e_equipamento_comprido(db, base, como, pasta_arquivos):

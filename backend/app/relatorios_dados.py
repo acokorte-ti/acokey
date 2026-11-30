@@ -189,10 +189,36 @@ def codigo_do_desenho(descricao: str) -> str:
     return codigo.group(codigo.lastindex or 0) if codigo else descricao
 
 
+def padronizar_codigo_desenho(codigo: str, tipo: str) -> str:
+    """Código escrito sem hífens no nome do PDF ('ABCARK1824 REV 3') no padrão dos outros desenhos
+    ('ABC-ARK-18-24 REV 3'): hífen antes e depois do tipo e entre as medidas de 2 algarismos ('32NF36' -> '32NF-36').
+    Só na hora de gerar o relatório: o nome do arquivo não muda. Código que já tem hífen, que não tem o tipo ou cuja
+    medida não está em pares de algarismos fica como está escrito."""
+    nucleo, _, resto = codigo.strip().partition(" ")
+    if not tipo or not nucleo or "-" in nucleo:
+        return codigo
+    achado = re.fullmatch(rf"([A-Z0-9]*?)({re.escape(tipo)})((?:\d{{2}}[A-Z]*)+)", nucleo, re.IGNORECASE)
+    if not achado:
+        return codigo
+    prefixo, nome_tipo, medida = achado.groups()
+    partes = [p for p in (prefixo, nome_tipo) if p] + re.findall(r"\d{2}[A-Z]*", medida, re.IGNORECASE)
+    return "-".join(partes) + (f" {resto}" if resto else "")
+
+
+def _codigo_do_item(db: Session, lote: Lote) -> tuple[str, bool]:
+    """(código do desenho padronizado, se veio de um código reconhecido no nome do PDF ou dos parâmetros)."""
+    descricao = descricao_do_desenho(lote)
+    if not descricao:
+        return ler_param(db, PARAM_DESENHO, lote.tipo), True
+    codigo = codigo_do_desenho(descricao)
+    if codigo == descricao:  # sem código reconhecível: o nome inteiro, como está
+        return descricao, False
+    return padronizar_codigo_desenho(codigo, lote.tipo), True
+
+
 def desenho_do_item(db: Session, lote: Lote) -> str:
     """Desenho / revisão: do PDF do desenho cadastrado para o item; sem desenho, o padrão dos parâmetros."""
-    descricao = descricao_do_desenho(lote)
-    return codigo_do_desenho(descricao) if descricao else ler_param(db, PARAM_DESENHO, lote.tipo)
+    return _codigo_do_item(db, lote)[0]
 
 
 _RE_REVISAO_NO_FIM = re.compile(r"\s*\bREV\.?\s*(\d+)\s*$", re.IGNORECASE)
@@ -200,11 +226,10 @@ _RE_REVISAO_NO_FIM = re.compile(r"\s*\bREV\.?\s*(\d+)\s*$", re.IGNORECASE)
 
 def desenho_para_capa(db: Session, lote: Lote) -> str:
     """Desenho / revisão na capa do databook, no lugar da descrição longa do produto: 'ABC-DE-XYZ REV 0' ->
-    'ABC-DE-XYZ Rev.0'. O código fica como está escrito no desenho; só a revisão muda de forma. '' se o nome do PDF
-    do desenho não tiver um código reconhecível (aí a capa continua com a descrição do produto)."""
-    descricao = descricao_do_desenho(lote)
-    codigo = codigo_do_desenho(descricao) if descricao else ler_param(db, PARAM_DESENHO, lote.tipo)
-    if not codigo.strip() or codigo == descricao:
+    'ABC-DE-XYZ Rev.0' (só a revisão muda de forma). '' se o nome do PDF do desenho não tiver um código reconhecível
+    (aí a capa continua com a descrição do produto)."""
+    codigo, reconhecido = _codigo_do_item(db, lote)
+    if not codigo.strip() or not reconhecido:
         return ""
     return _RE_REVISAO_NO_FIM.sub(lambda achado: f" Rev.{achado.group(1)}", codigo.strip())
 

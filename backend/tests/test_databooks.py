@@ -507,3 +507,9 @@ def test_capa_sem_codigo_no_desenho_fica_com_a_descricao_da_op(como, db, pasta_a
     capa = qualidade.get(f"/api/databooks/lote/{lote.id}").json()["capa"]
     assert capa["produto"] == "ABC-DE-XYZ-PIN-99-99 Rev.2"
     assert capa["produto_sugestoes"] == ["ABC-DE-XYZ-PIN-99-99 Rev.2", "PIN 18-24 EXEMPLO"]
+
+    # código sem hífens no nome do arquivo: sai no padrão (o arquivo não muda)
+    (pasta_arquivos / "recursos/desenhos/ORIGEM - 12345 CHAVETA PIN DES ABC-DE-XYZ-PIN-99-99 rev.2.pdf").rename(
+        pasta_arquivos / "recursos/desenhos/ORIGEM - 12345 CHAVETA PIN DES ABCPIN1822 REV 1.pdf")
+    assert qualidade.get(f"/api/databooks/lote/{lote.id}").json()["capa"]["produto"] == "ABC-PIN-18-22 Rev.1"
+    assert (pasta_arquivos / "recursos/desenhos/ORIGEM - 12345 CHAVETA PIN DES ABCPIN1822 REV 1.pdf").exists()
