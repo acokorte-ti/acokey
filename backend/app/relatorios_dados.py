@@ -195,6 +195,20 @@ def desenho_do_item(db: Session, lote: Lote) -> str:
     return codigo_do_desenho(descricao) if descricao else ler_param(db, PARAM_DESENHO, lote.tipo)
 
 
+_RE_REVISAO_NO_FIM = re.compile(r"\s*\bREV\.?\s*(\d+)\s*$", re.IGNORECASE)
+
+
+def desenho_para_capa(db: Session, lote: Lote) -> str:
+    """Desenho / revisão na capa do databook, no lugar da descrição longa do produto: 'ABC-DE-XYZ REV 0' ->
+    'ABC-DE-XYZ Rev.0'. O código fica como está escrito no desenho; só a revisão muda de forma. '' se o nome do PDF
+    do desenho não tiver um código reconhecível (aí a capa continua com a descrição do produto)."""
+    descricao = descricao_do_desenho(lote)
+    codigo = codigo_do_desenho(descricao) if descricao else ler_param(db, PARAM_DESENHO, lote.tipo)
+    if not codigo.strip() or codigo == descricao:
+        return ""
+    return _RE_REVISAO_NO_FIM.sub(lambda achado: f" Rev.{achado.group(1)}", codigo.strip())
+
+
 def fornecedor_da_corrida(db: Session, lote: Lote) -> str:
     mp = db.get(MateriaPrima, lote.materia_prima_id) if lote.materia_prima_id else None
     if mp is None and lote.corrida:

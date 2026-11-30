@@ -178,7 +178,7 @@ def test_gera_databook_com_capa_indice_secoes_e_rodape(como, db, pasta_arquivos)
 
 def test_ark_sem_tracao_dureza_e_com_oxidacao_negra(como, db, pasta_arquivos):
     (pasta_arquivos / "recursos/desenhos").mkdir(parents=True)
-    (pasta_arquivos / "recursos/desenhos/ORIGEM - 55555 ARK 18-24 EXEMPLO.pdf").write_bytes(_pdf("DESENHO"))
+    (pasta_arquivos / "recursos/desenhos/ORIGEM - 55555 ARK 18-24 EXEMPLO DES ABC-DE-ARK-99-99 REV 0.pdf").write_bytes(_pdf("DESENHO"))
     lote = lote_exemplo(db, numero="26-4-900003", op="900003", tipo="ARK", coditem="55555")
     _op(db, "900003", "ARK")
     _anexar(db, pasta_arquivos, lote, "receb_mp", "Certificado.pdf", _pdf("MP"))
@@ -189,13 +189,15 @@ def test_ark_sem_tracao_dureza_e_com_oxidacao_negra(como, db, pasta_arquivos):
     qualidade, csrf = como(modulos=["qualidade"])
 
     info = qualidade.get(f"/api/databooks/lote/{lote.id}").json()
-    assert info["capa"]["produto"] == 'ANTI-ROTATIONAL KEY 18-24"'  # sem descrição da OP: palpite pelo desenho
+    # Na capa vai o número do desenho (só a revisão muda de forma); o nome do ARK fica como opção
+    assert info["capa"]["produto"] == "ABC-DE-ARK-99-99 Rev.0"
+    assert info["capa"]["produto_sugestoes"] == ["ABC-DE-ARK-99-99 Rev.0", 'ANTI-ROTATIONAL KEY 18-24"']
     r = _gerar(qualidade, csrf, lote.id, aprovador.id)
     assert r.status_code == 201, r.text
     tudo = "\n".join(_paginas((pasta_arquivos / f"lotes/{lote.id}/databook/saida/{r.json()['arquivo']}").read_bytes()))
     assert "CERTIFICADO OXIDACAO NEGRA" in tudo and "FOSFATO" not in tudo
     assert "ENSAIO DE TRACAO" not in tudo and tudo.count("CHARPY ARK") == 1
-    assert "ANTI-ROTATIONAL KEY 18-24\"" in tudo
+    assert "ABC-DE-ARK-99-99 Rev.0" in tudo and "ANTI-ROTATIONAL KEY" not in tudo
     # o checklist do ARK não cobra dureza nem tração
     alertas = r.json()["alertas"]
     assert not any("dureza" in a or "tracao" in a for a in alertas)
@@ -489,3 +491,19 @@ def test_sem_modulo_qualidade_nao_acessa(como, db, metodo, caminho):
     else:
         r = outro.post(caminho, json={}, headers={"X-CSRF-Token": csrf})
     assert r.status_code == 403, r.text
+
+
+def test_capa_sem_codigo_no_desenho_fica_com_a_descricao_da_op(como, db, pasta_arquivos):
+    """Desenho cujo nome não tem código reconhecível: a capa continua com a descrição do produto (sem o 'INSTR.')."""
+    (pasta_arquivos / "recursos/desenhos").mkdir(parents=True)
+    (pasta_arquivos / "recursos/desenhos/ORIGEM - 12345 DESENHO SEM CODIGO.pdf").write_bytes(_pdf("DESENHO"))
+    lote = _lote_pin_completo(db, pasta_arquivos)
+    qualidade, _ = como(modulos=["qualidade"])
+    capa = qualidade.get(f"/api/databooks/lote/{lote.id}").json()["capa"]
+    assert capa["produto"] == "PIN 18-24 EXEMPLO" and capa["produto_sugestoes"] == ["PIN 18-24 EXEMPLO"]
+
+    (pasta_arquivos / "recursos/desenhos/ORIGEM - 12345 DESENHO SEM CODIGO.pdf").rename(
+        pasta_arquivos / "recursos/desenhos/ORIGEM - 12345 CHAVETA PIN DES ABC-DE-XYZ-PIN-99-99 rev.2.pdf")
+    capa = qualidade.get(f"/api/databooks/lote/{lote.id}").json()["capa"]
+    assert capa["produto"] == "ABC-DE-XYZ-PIN-99-99 Rev.2"
+    assert capa["produto_sugestoes"] == ["ABC-DE-XYZ-PIN-99-99 Rev.2", "PIN 18-24 EXEMPLO"]

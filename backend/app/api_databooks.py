@@ -39,6 +39,7 @@ from app.historico import registrar_evento
 from app.lotes import buscar_lote
 from app.models import TIPOS_LOTE, Anexo, DatabookEnviado, Lote, OrdemProducao, Usuario
 from app.pdf_comum import LOGO, caminho_assinatura
+from app.relatorios_dados import desenho_para_capa
 from app.seguranca import QUALIDADE, Contexto, auditar, limpar_texto
 
 rota = APIRouter()
@@ -260,7 +261,9 @@ def dados_capa(db: Session, lote: Lote) -> dict:
         or parametros.ler(db, "cliente_nome_curto")
         or _primeiro_nome(parametros.ler(db, "cliente_nome"))
     )
-    sugestoes = [s for s in (_produto_sem_instr(op.descricao if op else ""), sugerir_produto_nome(lote)) if s]
+    # Na capa vai o número do desenho (curto, cabe na linha); a descrição da OP e o nome do ARK ficam como opção.
+    sugestoes = [s for s in (desenho_para_capa(db, lote), _produto_sem_instr(op.descricao if op else ""),
+                             sugerir_produto_nome(lote)) if s]  # fmt: skip
     return {
         "empresa": parametros.ler(db, "empresa_razao_social"),
         "cliente": cliente,
