@@ -61,6 +61,9 @@ SECOES_DB: tuple[tuple[str, str, tuple[tuple[str, str], ...]], ...] = (
     ("07_Ensaio_Liquido_Penetrante", "penetrante", (("lp", ""),)),
     ("08_Certificado_Fosfato_de_Manganes", "fosfato", (("fosfato", ""),)),
     ("09_Inspecao_Visual_e_Marcacao_Laser", "visual", (("visual", ""),)),
+    # O antigo não levava a embalagem para o databook, mas o checklist do cliente pede o certificado dos parafusos
+    # (item 10 no PIN/BOX, item 6 no ARK); na etapa também vão outros documentos de expedição.
+    ("10_Embalagem_e_Parafusos", "parafuso", (("embalagem", ""),)),
 )  # fmt: skip
 # ARK é revestido com oxidação negra (fluxo.py muda o nome da etapa); a seção acompanha
 SECOES_POR_TIPO = {("ARK", "08_Certificado_Fosfato_de_Manganes"): ("08_Certificado_Oxidacao_Negra", "oxidacao")}

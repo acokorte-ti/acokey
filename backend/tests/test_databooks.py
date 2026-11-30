@@ -84,6 +84,7 @@ def _lote_pin_completo(db, pasta):
     _anexar(db, pasta, lote, "visual", "Relatorio Visual.pdf", _pdf("VISUAL NOVO", ref))  # mesmo nome: vale o mais novo
     _anexar(db, pasta, lote, "visual", "Foto interna.pdf", _pdf("FOTO INTERNA"), apenas_registro=True)
     _anexar(db, pasta, lote, "lp", "Errado.pdf", _pdf("ANEXO REMOVIDO"), removido_em=datetime(2026, 11, 21, 10, 0))
+    _anexar(db, pasta, lote, "embalagem", "10-Certificado Parafuso.pdf", _pdf("CERTIFICADO PARAFUSO", ref))
     _concluir(db, lote)
     return lote
 
@@ -143,18 +144,19 @@ def test_gera_databook_com_capa_indice_secoes_e_rodape(como, db, pasta_arquivos)
     tudo = "\n".join(paginas)
     for secao in ("CERTIFICADO COMPOSICAO QUIMICA", "RELATORIO TRATAMENTO TERMICO", "RELATORIO DUREZA HRC", "ENSAIO DE TRACAO",
                   "ENSAIO DE IMPACTO CHARPY", "RELATORIO DIMENSIONAL", "ENSAIO LIQUIDO PENETRANTE",
-                  "CERTIFICADO FOSFATO DE MANGANES", "INSPECAO VISUAL E MARCACAO LASER"):  # fmt: skip
+                  "CERTIFICADO FOSFATO DE MANGANES", "INSPECAO VISUAL E MARCACAO LASER", "EMBALAGEM E PARAFUSOS"):  # fmt: skip
         assert secao in tudo, secao
+    assert "10. Embalagem e Parafusos" in paginas[1] and "CERTIFICADO PARAFUSO" in tudo  # etapa 8 (embalagem) entra
     assert tudo.count("LAUDO LABORATORIO") == 2  # laudo sem subdivisão entra em tração e em Charpy
     assert "VISUAL NOVO" in tudo and "VISUAL ANTIGO" not in tudo
     assert "FOTO INTERNA" not in tudo and "ANEXO REMOVIDO" not in tudo
-    # capa (1) + índice (1) + 9 separadores + 11 páginas de documento (TT tem 2; a foto vira 1 página)
-    assert len(paginas) == 2 + 9 + 11
+    # capa (1) + índice (1) + 10 separadores + 12 páginas de documento (TT tem 2; a foto vira 1 página)
+    assert len(paginas) == 2 + 10 + 12
 
     with pymupdf.open(stream=pdf, filetype="pdf") as doc:
         assert len(doc[0].get_images()) == 2  # logo + assinatura digital do aprovador
         links = doc[1].get_links()
-        assert len(links) == 9 and links[0]["page"] == 2  # o índice leva à seção 1 (página 3)
+        assert len(links) == 10 and links[0]["page"] == 2  # o índice leva à seção 1 (página 3)
         marcadores = [t[1] for t in doc.get_toc()]
         assert marcadores[:3] == ["Capa", "Índice", "1. Certificado Composicao Quimica"]
 
@@ -184,6 +186,8 @@ def test_ark_sem_tracao_dureza_e_com_oxidacao_negra(como, db, pasta_arquivos):
     _anexar(db, pasta_arquivos, lote, "receb_mp", "Certificado.pdf", _pdf("MP"))
     _anexar(db, pasta_arquivos, lote, "lab_ext", "Charpy.pdf", _pdf("CHARPY ARK"))
     _anexar(db, pasta_arquivos, lote, "fosfato", "Oxidacao.pdf", _pdf("OXIDACAO"))
+    _anexar(db, pasta_arquivos, lote, "embalagem", "6-Parafusos M10.pdf", _pdf("PARAFUSO ARK"))
+    _anexar(db, pasta_arquivos, lote, "embalagem", "7-Apendice lotes.pdf", _pdf("APENDICE LOTES"))
     _concluir(db, lote)
     aprovador = _aprovador(como, db, pasta_arquivos, com_assinatura=False)
     qualidade, csrf = como(modulos=["qualidade"])
@@ -197,6 +201,7 @@ def test_ark_sem_tracao_dureza_e_com_oxidacao_negra(como, db, pasta_arquivos):
     tudo = "\n".join(_paginas((pasta_arquivos / f"lotes/{lote.id}/databook/saida/{r.json()['arquivo']}").read_bytes()))
     assert "CERTIFICADO OXIDACAO NEGRA" in tudo and "FOSFATO" not in tudo
     assert "ENSAIO DE TRACAO" not in tudo and tudo.count("CHARPY ARK") == 1
+    assert tudo.index("PARAFUSO ARK") < tudo.index("APENDICE LOTES")  # os dois da embalagem, na ordem dos nomes
     assert "ABC-DE-ARK-99-99 Rev.0" in tudo and "ANTI-ROTATIONAL KEY" not in tudo
     # o checklist do ARK não cobra dureza nem tração
     alertas = r.json()["alertas"]
