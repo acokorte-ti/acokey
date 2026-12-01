@@ -60,8 +60,9 @@ export interface TelaDureza {
   };
   imagem_pontos: string;
   tem_imagem_pontos: boolean;
-  /** Linhas que o RIP-35 traz prontas: 10% das peças do lote (base "lote"); a da OP ("op") só se o lote não tiver quantidade. */
-  amostra: { qtd: number; base: 'op' | 'lote'; linhas: number; limite: number };
+  /** Linhas que o RIP-35 traz prontas. ARK (dez_por_cento): 10% das peças do lote (base "lote"); a da OP ("op") só se
+   * o lote não tiver quantidade. PIN e BOX: 1 medição. */
+  amostra: { qtd: number; base: 'op' | 'lote'; linhas: number; dez_por_cento: boolean; limite: number };
   /** Leitura automática da foto da folha (RIP-35 escrito à mão) ligada no servidor. */
   leitura_foto: boolean;
   durometros: Equipamento[];

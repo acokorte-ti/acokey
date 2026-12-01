@@ -39,7 +39,7 @@ from app.historico import registrar_evento
 from app.lotes import buscar_lote
 from app.models import TIPOS_LOTE, Anexo, DatabookEnviado, Lote, OrdemProducao, Usuario
 from app.pdf_comum import LOGO, caminho_assinatura
-from app.relatorios_dados import desenho_para_capa
+from app.relatorios_dados import desenho_para_capa, executores
 from app.seguranca import QUALIDADE, Contexto, auditar, limpar_texto
 
 rota = APIRouter()
@@ -638,6 +638,8 @@ def databook_do_lote(lote_id: int, ctx: Contexto = Depends(QUALIDADE), db: Sessi
         "envios": [_envio(e, lotes) for e in envios],
         "pendente_envio": pendente,
         "aprovadores": _aprovadores(db),
+        # Só o administrador escolhe quem elaborou (os outros ficam como elaborador); vazio = campo fixo
+        "elaboradores": executores(db, ctx, ("qualidade",)) if ctx.usuario.admin else [],
         "capa": capa,
         "hoje": agora_local().date(),
     }
@@ -646,7 +648,20 @@ def databook_do_lote(lote_id: int, ctx: Contexto = Depends(QUALIDADE), db: Sessi
 class GerarEntrada(BaseModel):
     data_aprovacao: date | None = None
     aprovador_id: int | None = None
+    elaborado_por_id: int | None = None  # só o administrador troca; sem ele, quem gera é o elaborador
     produto: str = Field(default="", max_length=200)
+
+
+def _elaborador(db: Session, ctx: Contexto, usuario_id: int | None) -> Usuario:
+    """Quem assina "Elaborado por": quem gera; um administrador pode escolher outra pessoa da Qualidade."""
+    if not usuario_id or usuario_id == ctx.usuario.id:
+        return ctx.usuario
+    if not ctx.usuario.admin:
+        raise HTTPException(403, "Só um administrador pode escolher outra pessoa em \"Elaborado por\".")
+    elaborador = db.get(Usuario, usuario_id)
+    if not elaborador or not elaborador.ativo or not elaborador.mod_qualidade:
+        raise HTTPException(422, "Escolha em \"Elaborado por\" um usuário ativo da Qualidade.")
+    return elaborador
 
 
 @rota.post("/databooks/lote/{lote_id}/gerar", status_code=201)
@@ -667,6 +682,7 @@ def gerar_databook(lote_id: int, dados: GerarEntrada, ctx: Contexto = Depends(QU
     aprovador = db.get(Usuario, dados.aprovador_id) if dados.aprovador_id else None
     if not aprovador or not aprovador.ativo or not aprovador.pode_aprovar:
         raise HTTPException(422, "Escolha em \"Aprovado por\" um usuário que pode aprovar pela Qualidade.")
+    elaborador = _elaborador(db, ctx, dados.elaborado_por_id)
 
     produto = limpar_texto(dados.produto).strip() or info["produto"]
     data = dados.data_aprovacao.strftime("%d/%m/%Y")
@@ -678,8 +694,8 @@ def gerar_databook(lote_id: int, dados: GerarEntrada, ctx: Contexto = Depends(QU
             empresa=info["empresa"], cliente=info["cliente"], projeto=info["projeto"], produto=produto,
             pedido=info["pedido"], lote=lote.numero, qtd=str(lote.qtd), numero_documento=info["numero_documento"],
             revisao=str(revisao), data=data,
-            elaborado_por=ctx.usuario.nome, elaborado_cargo=ctx.usuario.cargo,
-            assinatura_elaborado=caminho_assinatura(ctx.usuario),
+            elaborado_por=elaborador.nome, elaborado_cargo=elaborador.cargo,
+            assinatura_elaborado=caminho_assinatura(elaborador),
             aprovado_por=aprovador.nome, aprovado_cargo=aprovador.cargo,
             assinatura_aprovado=caminho_assinatura(aprovador), data_aprovacao=data,
         )  # fmt: skip
@@ -700,7 +716,8 @@ def gerar_databook(lote_id: int, dados: GerarEntrada, ctx: Contexto = Depends(QU
     registrar_evento(db, lote.id, f"Databook gerado (rev. {revisao})")
     auditar(db, ctx, "GERAR", "databook", f"{lote.id}/rev{revisao}",
             {"arquivo": nome, "revisao": revisao, "paginas": resultado.paginas, "data_aprovacao": data,
-             "elaborado_por": ctx.usuario.nome, "aprovado_por": aprovador.nome, "produto": produto,
+             "elaborado_por": elaborador.nome, "elaborador_escolhido": elaborador.id != ctx.usuario.id,
+             "aprovado_por": aprovador.nome, "produto": produto,
              "alertas": resultado.alertas},
             lote_id=lote.id)  # fmt: skip
     db.commit()

@@ -194,11 +194,25 @@ def dashboard(ctx: Contexto = Depends(QUALQUER), db: Session = Depends(get_db)) 
 
 
 def _celulas(r: paineis.Retrato | None, tipo: str) -> list[dict]:
-    """Uma célula por etapa: aprovada (com a data), reprovada, atual, pulada, futura, não iniciado ou não se aplica."""
+    """Uma célula por etapa: aprovada (com a data), reprovada, atual, pulada, futura, não iniciado ou não se aplica.
+
+    Etapa opcional para o tipo (ex.: dureza e usinagem no ARK) só aparece se tiver sido feita (aprovada ou com NC
+    aberta), marcada "opcional" para não contar no progresso; sem registro, fica como "não se aplica".
+    """
     celulas = []
     for indice, etapa in enumerate(fluxo.ETAPAS):
         if not etapa.aplicavel(tipo):
-            celulas.append({"s": "na", "rotulo": ""})
+            celula = {"s": "na", "rotulo": ""}
+            if r is not None and etapa.opcional(tipo):
+                if fluxo.etapa_resolvida(etapa, tipo, r.estado):
+                    registro = r.registros.get((etapa.chave, etapa.subs_de(tipo)[0]))
+                    quando = registro.quando if registro else None
+                    celula = {"s": "aprovada", "rotulo": quando.strftime("%d/%m/%Y") if quando else "Aprovada"}
+                elif fluxo.nc_pendente_etapa(etapa, tipo, r.estado):
+                    celula = {"s": "reprovada", "rotulo": "Reprovada"}
+                if celula["s"] != "na":
+                    celula["opcional"] = True
+            celulas.append(celula)
         elif r is None:
             celulas.append({"s": "nao_iniciado", "rotulo": ""})
         elif fluxo.etapa_resolvida(etapa, tipo, r.estado):
@@ -235,7 +249,7 @@ def gantt(_: Contexto = Depends(QUALQUER), db: Session = Depends(get_db)) -> dic
         if tipo not in TIPOS_LOTE:
             tipo = "PIN"  # OP sem classificação no cadastro: mostra a rota completa, como no antigo
         celulas = _celulas(r, tipo)
-        aplicaveis = [c for c in celulas if c["s"] != "na"]
+        aplicaveis = [c for c in celulas if c["s"] != "na" and not c.get("opcional")]
         aprovadas = sum(1 for c in aplicaveis if c["s"] == "aprovada")
         linhas.append(
             {
@@ -256,6 +270,9 @@ def gantt(_: Contexto = Depends(QUALQUER), db: Session = Depends(get_db)) -> dic
     com_lote = list(ultimo_da_op.values())
     return {
         "etapas": [{"chave": e.chave, "curto": e.curto_gantt or e.curto, "nome": e.nome} for e in fluxo.ETAPAS],
+        # Tipos com outra sequência de colunas (ex.: ARK); os demais seguem "etapas". As células de cada linha
+        # continuam na ordem de "etapas": a tela reordena pelas chaves.
+        "ordem_por_tipo": {tipo: list(chaves) for tipo, chaves in fluxo.ORDEM_GANTT.items()},
         "linhas": linhas,
         "totais": {**paineis.totais(com_lote), "ops": len(linhas), "sem_lote": sum(1 for x in linhas if x["lote"] is None)},
         "tendencias": paineis.tendencias(itens, _datas_envio(db)),

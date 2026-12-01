@@ -179,11 +179,14 @@ export interface LinhaGantt {
   lote: { id: number; numero: string } | null;
   situacao: Situacao | 'semlote';
   pct: number;
-  celulas: { s: SituacaoCelula; rotulo: string }[];
+  /** Na ordem de `etapas`. `opcional`: etapa opcional para o tipo (ex.: dureza no ARK) que foi feita. */
+  celulas: { s: SituacaoCelula; rotulo: string; opcional?: boolean }[];
 }
 
 export interface RespostaGantt {
   etapas: { chave: string; curto: string; nome: string }[];
+  /** Tipos com outra sequência de colunas (chaves das etapas, ex.: ARK). Os outros seguem `etapas`. */
+  ordem_por_tipo: Partial<Record<TipoLote, string[]>>;
   linhas: LinhaGantt[];
   totais: Totais & { ops: number; sem_lote: number };
   tendencias: Tendencias;

@@ -518,3 +518,35 @@ def test_capa_sem_codigo_no_desenho_fica_com_a_descricao_da_op(como, db, pasta_a
         pasta_arquivos / "recursos/desenhos/ORIGEM - 12345 CHAVETA PIN DES ABCPIN1822 REV 1.pdf")
     assert qualidade.get(f"/api/databooks/lote/{lote.id}").json()["capa"]["produto"] == "ABC-PIN-18-22 Rev.1"
     assert (pasta_arquivos / "recursos/desenhos/ORIGEM - 12345 CHAVETA PIN DES ABCPIN1822 REV 1.pdf").exists()
+
+
+def test_so_o_administrador_escolhe_quem_elaborou(como, db, pasta_arquivos):
+    """"Elaborado por" é quem gera; só um administrador escolhe outra pessoa (ativa e da Qualidade)."""
+    lote = _lote_pin_completo(db, pasta_arquivos)
+    aprovador = _aprovador(como, db, pasta_arquivos, com_assinatura=False)
+    qualidade, csrf_q = como(modulos=["qualidade"], login="elaboradora", nome="Fulana Elaboradora")
+    como(modulos=["pcp"], login="sopcp", nome="Ciclano Sem Qualidade")
+    adm, csrf_a = como(modulos=["qualidade"], eh_admin=True, login="adm", nome="Beltrano Administrador")
+    ids = {u.login: u.id for u in db.scalars(select(Usuario))}
+    url = f"/api/databooks/lote/{lote.id}"
+
+    assert qualidade.get(url).json()["elaboradores"] == []  # a lista só vem para o administrador
+    nomes = [e["nome"] for e in adm.get(url).json()["elaboradores"]]
+    assert "Fulana Elaboradora" in nomes and "Beltrano Administrador" in nomes and "Ciclano Sem Qualidade" not in nomes
+
+    r = _gerar(qualidade, csrf_q, lote.id, aprovador.id, elaborado_por_id=ids["adm"])
+    assert r.status_code == 403, r.text  # quem não é administrador não troca o elaborador
+    r = _gerar(adm, csrf_a, lote.id, aprovador.id, elaborado_por_id=ids["sopcp"])
+    assert r.status_code == 422 and "Qualidade" in r.json()["detail"]
+    assert not (pasta_arquivos / f"lotes/{lote.id}/databook/saida/{ARQ_PIN}").exists()
+
+    r = _gerar(adm, csrf_a, lote.id, aprovador.id, elaborado_por_id=ids["elaboradora"])
+    assert r.status_code == 201, r.text
+    capa = _paginas((pasta_arquivos / f"lotes/{lote.id}/databook/saida/{ARQ_PIN}").read_bytes())[0]
+    assert "Fulana Elaboradora" in capa and "Beltrano Administrador" not in capa
+    registro = db.scalar(select(Auditoria).where(Auditoria.acao == "GERAR", Auditoria.entidade == "databook"))
+    assert registro.login == "adm" and registro.detalhes["elaborado_por"] == "Fulana Elaboradora"
+    assert registro.detalhes["elaborador_escolhido"] is True
+
+    r = _gerar(qualidade, csrf_q, lote.id, aprovador.id, elaborado_por_id=ids["elaboradora"])  # o próprio id: pode
+    assert r.status_code == 201, r.text

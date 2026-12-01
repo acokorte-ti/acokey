@@ -119,7 +119,7 @@ export function RelatorioDureza({ loteId }: { loteId: number }) {
   // Valores iniciais quando a tela carrega (e ao trocar de lote pelos atalhos da carga)
   useEffect(() => {
     if (!dados) return;
-    // A tabela já vem com a amostra: 10% das peças do lote (DUR1, DUR2...)
+    // A tabela já vem com a amostra (DUR1, DUR2...): ARK, 10% das peças do lote; PIN e BOX, 1 medição
     const n = Math.max(1, dados.amostra.linhas);
     contador.current = n;
     setLinhas(Array.from({ length: n }, (_, i) => linhaVazia(dados.lote.op, i + 1)));
@@ -327,14 +327,21 @@ export function RelatorioDureza({ loteId }: { loteId: number }) {
               Cada linha é um corpo de prova (DUR1, DUR2…). Digite as 5 leituras feitas nos pontos da imagem. Faixa aceitável:{' '}
               <strong>{info.especificacao}</strong>. Verde = dentro, vermelho = fora.
             </p>
-            <p className="dica" id="dureza-amostra">
-              {amostra.base === 'op' ? 'A OP' : 'O lote'} tem <strong>{amostra.qtd}</strong> {amostra.qtd === 1 ? 'peça' : 'peças'}: a
-              amostra é de 10%, arredondado para cima ={' '}
-              <strong>
-                {amostra.linhas} {amostra.linhas === 1 ? 'corpo de prova' : 'corpos de prova'}
-              </strong>
-              . As linhas já vêm prontas. Linha sem leitura não entra no relatório.
-            </p>
+            {amostra.dez_por_cento ? (
+              <p className="dica" id="dureza-amostra">
+                {amostra.base === 'op' ? 'A OP' : 'O lote'} tem <strong>{amostra.qtd}</strong> {amostra.qtd === 1 ? 'peça' : 'peças'}:
+                no ARK a amostra é de 10%, arredondado para cima ={' '}
+                <strong>
+                  {amostra.linhas} {amostra.linhas === 1 ? 'corpo de prova' : 'corpos de prova'}
+                </strong>
+                . As linhas já vêm prontas. Linha sem leitura não entra no relatório.
+              </p>
+            ) : (
+              <p className="dica" id="dureza-amostra">
+                No {lote.tipo} a amostra é de <strong>1 medição</strong> (1 corpo de prova). Se medir mais peças, use
+                &quot;Adicionar mais uma peça&quot;. Linha sem leitura não entra no relatório.
+              </p>
+            )}
             {dados.leitura_foto ? (
               <div className="rel-foto" role="group" aria-labelledby="titulo-foto">
                 <h3 id="titulo-foto">Preencher pela foto da folha</h3>
@@ -494,7 +501,7 @@ export function RelatorioDureza({ loteId }: { loteId: number }) {
                 papel (campo deixado em branco não entra no relatório).
               </Faixa>
             )}
-            {geral && comLeitura < amostra.linhas && (
+            {geral && amostra.dez_por_cento && comLeitura < amostra.linhas && (
               <Faixa tipo="alerta">
                 Há leitura em {comLeitura} de {amostra.linhas} {amostra.linhas === 1 ? 'peça' : 'peças'} da amostra (10% da{' '}
                 {amostra.base === 'op' ? 'OP' : 'quantidade do lote'}). O relatório pode ser gerado assim, mas confira se faltou medir

@@ -27,11 +27,14 @@ function textoOuVazio(valor: string | number, aviso: string) {
 function FormularioGeracao({ dados, aoGerar }: { dados: DatabookDoLote; aoGerar: () => void }) {
   const avisos = useAvisos();
   const { usuario } = useSessao();
-  const { capa, aprovadores } = dados;
+  const { capa, aprovadores, elaboradores } = dados;
   const padraoAprovador =
     aprovadores.find((a) => a.id === usuario?.id)?.id ?? (aprovadores.length === 1 ? aprovadores[0].id : undefined);
+  const escolheElaborador = elaboradores.length > 0; // só administrador recebe a lista
   const [dataAprovacao, setDataAprovacao] = useState('');
   const [aprovadorId, setAprovadorId] = useState<string>(padraoAprovador ? String(padraoAprovador) : '');
+  const [elaboradorId, setElaboradorId] = useState<string>(usuario ? String(usuario.id) : '');
+  const elaborador = elaboradores.find((e) => String(e.id) === elaboradorId);
   const [produto, setProduto] = useState(capa.produto);
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
@@ -56,7 +59,12 @@ function FormularioGeracao({ dados, aoGerar }: { dados: DatabookDoLote; aoGerar:
     try {
       const resultado = await api<ResultadoGeracao>(`/databooks/lote/${dados.lote.id}/gerar`, {
         metodo: 'POST',
-        corpo: { data_aprovacao: dataAprovacao, aprovador_id: Number(aprovadorId), produto: produto.trim() },
+        corpo: {
+          data_aprovacao: dataAprovacao,
+          aprovador_id: Number(aprovadorId),
+          produto: produto.trim(),
+          ...(escolheElaborador && elaboradorId ? { elaborado_por_id: Number(elaboradorId) } : {}),
+        },
       });
       avisos.sucesso(resultado.mensagem);
       if (resultado.alertas.length > 0) {
@@ -116,21 +124,43 @@ function FormularioGeracao({ dados, aoGerar }: { dados: DatabookDoLote; aoGerar:
             ))}
           </select>
         </Campo>
-        <Campo
-          rotulo="Elaborado por"
-          para="db-elaborado"
-          classe="col-2"
-          dica={
-            capa.elaborado_tem_assinatura
-              ? 'Você, com a sua assinatura digital.'
-              : 'Você. Sem assinatura digital cadastrada: na capa sai o nome escrito.'
-          }
-        >
-          <div id="db-elaborado" className="automatico">
-            {capa.elaborado_por}
-            {capa.elaborado_cargo && <span className="sub-linha">· {capa.elaborado_cargo}</span>}
-          </div>
-        </Campo>
+        {escolheElaborador ? (
+          <Campo
+            rotulo="Elaborado por"
+            para="db-elaborado"
+            classe="col-2"
+            dica={
+              elaborador && !elaborador.tem_assinatura
+                ? 'Sem assinatura digital cadastrada: na capa sai o nome escrito no lugar da assinatura.'
+                : 'Quem assina a capa como elaborador (só o administrador escolhe).'
+            }
+          >
+            <select id="db-elaborado" value={elaboradorId} onChange={(e) => setElaboradorId(e.target.value)}>
+              {elaboradores.map((e) => (
+                <option key={e.id} value={e.id}>
+                  {e.nome}
+                  {e.cargo ? ` (${e.cargo})` : ''}
+                </option>
+              ))}
+            </select>
+          </Campo>
+        ) : (
+          <Campo
+            rotulo="Elaborado por"
+            para="db-elaborado"
+            classe="col-2"
+            dica={
+              capa.elaborado_tem_assinatura
+                ? 'Você, com a sua assinatura digital.'
+                : 'Você. Sem assinatura digital cadastrada: na capa sai o nome escrito.'
+            }
+          >
+            <div id="db-elaborado" className="automatico">
+              {capa.elaborado_por}
+              {capa.elaborado_cargo && <span className="sub-linha">· {capa.elaborado_cargo}</span>}
+            </div>
+          </Campo>
+        )}
         <Campo
           rotulo="Produto (na capa)"
           para="db-produto"

@@ -11,6 +11,7 @@ import { api } from '../../lib/api';
 import { contemTermos, inteiro, TRACO } from '../../lib/formato';
 import { useCarga } from '../../lib/useCarga';
 import { CartaoNumero, CartoesTotais, inclui, OPCOES_TIPO, Segmentos, SugestoesCadastro, type FiltroTipo } from './comuns';
+import type { TipoLote } from '../../lib/tipos';
 import type { LinhaGantt, RespostaGantt, SituacaoCelula } from './tipos';
 
 type FiltroStatus = 'ativos' | 'andamento' | 'concluido' | 'enviado' | 'semlote' | '';
@@ -49,7 +50,7 @@ function passaStatus(linha: LinhaGantt, status: FiltroStatus): boolean {
   return status === '' || linha.situacao === status;
 }
 
-function LinhaTabela({ linha, etapas }: { linha: LinhaGantt; etapas: RespostaGantt['etapas'] }) {
+function LinhaTabela({ linha, etapas, colunas }: { linha: LinhaGantt; etapas: RespostaGantt['etapas']; colunas: number[] }) {
   return (
     <tr>
       <th scope="row" className="gantt-op">
@@ -76,9 +77,12 @@ function LinhaTabela({ linha, etapas }: { linha: LinhaGantt; etapas: RespostaGan
           <span className="mono">{linha.pct}%</span>
         </span>
       </td>
-      {linha.celulas.map((c, i) => {
+      {colunas.map((i) => {
+        const c = linha.celulas[i];
         const etapa = etapas[i];
-        const descricao = `${etapa?.nome ?? ''}: ${NOME_CELULA[c.s]}${c.s === 'aprovada' && c.rotulo ? ` em ${c.rotulo}` : ''}`;
+        const descricao = `${etapa?.nome ?? ''}${c.opcional ? ' (opcional)' : ''}: ${NOME_CELULA[c.s]}${
+          c.s === 'aprovada' && c.rotulo ? ` em ${c.rotulo}` : ''
+        }`;
         const texto = c.s === 'na' ? '—' : c.rotulo.slice(0, 10);
         return (
           <td key={etapa?.chave ?? i}>
@@ -96,6 +100,73 @@ function LinhaTabela({ linha, etapas }: { linha: LinhaGantt; etapas: RespostaGan
         );
       })}
     </tr>
+  );
+}
+
+interface GrupoGantt {
+  chave: string;
+  rotulo: string;
+  /** Índices em `etapas`, na ordem das colunas do grupo. */
+  colunas: number[];
+  linhas: LinhaGantt[];
+}
+
+/** Colunas na ordem do tipo (ex.: ARK) ou, sem ordem própria, na do fluxo. Etapa fora da ordem do tipo não aparece. */
+function colunasDoTipo(etapas: RespostaGantt['etapas'], ordem: string[] | undefined): number[] {
+  if (!ordem) return etapas.map((_, i) => i);
+  return ordem.map((chave) => etapas.findIndex((e) => e.chave === chave)).filter((i) => i >= 0);
+}
+
+/** Separa as OPs visíveis: os tipos com a ordem do fluxo numa tabela, e cada tipo com ordem própria (ARK) noutra. */
+function gruposDoGantt(dados: RespostaGantt, visiveis: LinhaGantt[]): GrupoGantt[] {
+  const comOrdem = Object.keys(dados.ordem_por_tipo) as TipoLote[];
+  const padrao = visiveis.filter((l) => !comOrdem.includes(l.tipo));
+  const grupos: GrupoGantt[] = [];
+  if (padrao.length > 0) {
+    const tipos = [...new Set(padrao.map((l) => l.tipo))];
+    grupos.push({ chave: 'fluxo', rotulo: tipos.join(' e '), colunas: colunasDoTipo(dados.etapas, undefined), linhas: padrao });
+  }
+  for (const tipo of comOrdem) {
+    const linhas = visiveis.filter((l) => l.tipo === tipo);
+    if (linhas.length > 0) {
+      grupos.push({ chave: tipo, rotulo: tipo, colunas: colunasDoTipo(dados.etapas, dados.ordem_por_tipo[tipo]), linhas });
+    }
+  }
+  return grupos;
+}
+
+function TabelaGantt({ grupo, etapas, titulo }: { grupo: GrupoGantt; etapas: RespostaGantt['etapas']; titulo: boolean }) {
+  return (
+    <section className="gantt-grupo" aria-label={`OPs ${grupo.rotulo}`}>
+      {titulo && <h2 className="gantt-grupo-titulo">{grupo.rotulo}</h2>}
+      <div className="gantt-rolagem">
+        <table className="gantt-tabela">
+          <caption className="so-leitor">
+            Etapas de cada OP{titulo ? ` (${grupo.rotulo})` : ''}. Clique numa célula para abrir o lote.
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col" className="gantt-op">
+                OP · Lote · Item
+              </th>
+              <th scope="col">Tipo</th>
+              <th scope="col">Qtd</th>
+              <th scope="col">Progresso</th>
+              {grupo.colunas.map((i, n) => (
+                <th key={etapas[i].chave} scope="col" title={etapas[i].nome}>
+                  {n + 1}. {etapas[i].curto}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {grupo.linhas.map((linha) => (
+              <LinhaTabela key={linha.op} linha={linha} etapas={etapas} colunas={grupo.colunas} />
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }
 
@@ -118,6 +189,7 @@ export function Gantt() {
       enviadosOcultos: linhas.filter((l) => l.situacao === 'enviado' && passaOutros(l) && !passaStatus(l, status)).length,
     };
   }, [dados, tipo, op, coditem, descricao, status]);
+  const grupos = useMemo(() => (dados ? gruposDoGantt(dados, visiveis) : []), [dados, visiveis]);
 
   const temFiltro = tipo !== '' || op !== '' || coditem !== '' || descricao !== '' || status !== 'ativos';
   function limpar() {
@@ -226,31 +298,9 @@ export function Gantt() {
           {visiveis.length === 0 ? (
             <Vazio titulo="Nenhuma OP com esses filtros." />
           ) : (
-            <div className="gantt-rolagem">
-              <table className="gantt-tabela">
-                <caption className="so-leitor">Etapas de cada OP. Clique numa célula para abrir o lote.</caption>
-                <thead>
-                  <tr>
-                    <th scope="col" className="gantt-op">
-                      OP · Lote · Item
-                    </th>
-                    <th scope="col">Tipo</th>
-                    <th scope="col">Qtd</th>
-                    <th scope="col">Progresso</th>
-                    {dados.etapas.map((e, i) => (
-                      <th key={e.chave} scope="col" title={e.nome}>
-                        {i + 1}. {e.curto}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {visiveis.map((linha) => (
-                    <LinhaTabela key={linha.op} linha={linha} etapas={dados.etapas} />
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            grupos.map((grupo) => (
+              <TabelaGantt key={grupo.chave} grupo={grupo} etapas={dados.etapas} titulo={grupos.length > 1} />
+            ))
           )}
         </div>
       )}

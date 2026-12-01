@@ -172,24 +172,34 @@ def test_dureza_validacoes(db, base, como):
     assert db.scalar(select(Registro).where(Registro.etapa == "dureza")) is None
 
 
-def test_rip35_traz_a_amostra_de_10_por_cento_do_lote(db, base, como, pasta_arquivos):
-    """Linhas prontas = 10% das peças do LOTE (a quantidade liberada), arredondado para cima; nunca a da OP."""
+def test_rip35_traz_a_amostra_de_10_por_cento_do_lote_so_no_ark(db, base, como, pasta_arquivos):
+    """ARK: linhas prontas = 10% das peças do LOTE (a quantidade liberada), arredondado para cima; nunca a da OP.
+    PIN e BOX: 1 medição."""
     lote = lote_exemplo(db, **LOTE_PIN)  # 72 peças no lote
     db.add(OrdemProducao(op="900001", cliente="CLIENTE EXEMPLO", tipo="PIN", qt_lote=105))  # a OP tem mais peças
     db.commit()
     qualidade, csrf = como(modulos=["qualidade"], pode_aprovar=True, login="gerente")
     gerente = _id(db, "gerente")
     url = f"/api/relatorios/dureza/{lote.id}"
-    assert qualidade.get(url).json()["amostra"] == {"qtd": 72, "base": "lote", "linhas": 8, "limite": 200}
+    um = {"qtd": 72, "base": "lote", "linhas": 1, "dez_por_cento": False, "limite": 200}
+    assert qualidade.get(url).json()["amostra"] == um  # PIN: 1 medição
+    db.get(Lote, lote.id).tipo = "BOX"
+    db.commit()
+    assert qualidade.get(url).json()["amostra"] == um  # BOX também
 
+    db.get(Lote, lote.id).tipo = "ARK"
+    db.commit()
+    assert qualidade.get(url).json()["amostra"] == {"qtd": 72, "base": "lote", "linhas": 8, "dez_por_cento": True, "limite": 200}
     for qtd, linhas in ((50, 5), (40, 4), (41, 5), (1, 1), (9, 1), (2500, 200)):  # 50 liberadas de uma OP de 105: 5
         db.get(Lote, lote.id).qtd = qtd
         db.commit()
-        assert qualidade.get(url).json()["amostra"] == {"qtd": qtd, "base": "lote", "linhas": linhas, "limite": 200}, qtd
+        esperado = {"qtd": qtd, "base": "lote", "linhas": linhas, "dez_por_cento": True, "limite": 200}
+        assert qualidade.get(url).json()["amostra"] == esperado, qtd
     db.get(Lote, lote.id).qtd = 0  # lote antigo sem quantidade: só então vale a da OP
     db.commit()
-    assert qualidade.get(url).json()["amostra"] == {"qtd": 105, "base": "op", "linhas": 11, "limite": 200}
+    assert qualidade.get(url).json()["amostra"] == {"qtd": 105, "base": "op", "linhas": 11, "dez_por_cento": True, "limite": 200}
     db.get(Lote, lote.id).qtd = 72
+    db.get(Lote, lote.id).tipo = "PIN"
     db.commit()
 
     leituras = [{"cp": f"OP900001-DUR{i}", "valores": ["35", "36"]} for i in range(1, 61)]  # mais que as 50 de antes

@@ -115,6 +115,8 @@ export interface DatabookDoLote {
   envios: DatabookEnvio[];
   pendente_envio: DatabookAEnviar | null;
   aprovadores: Aprovador[];
+  /** Quem pode constar como "Elaborado por". Só vem para administrador; vazio = quem gera é o elaborador. */
+  elaboradores: Aprovador[];
   capa: CapaDatabook;
   /** "AAAA-MM-DD": hoje na fábrica (data de envio sugerida). */
   hoje: string;

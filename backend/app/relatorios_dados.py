@@ -252,18 +252,21 @@ LIMITE_CPS_DUREZA = 200  # linhas (corpos de prova) aceitas num RIP-35
 
 
 def amostra_dureza(db: Session, lote: Lote) -> dict:
-    """Quantas linhas (corpos de prova) o RIP-35 traz prontas: 10% das peças do lote, arredondado para cima.
+    """Quantas linhas (corpos de prova) o RIP-35 traz prontas.
 
-    Regra da Qualidade (26/11/2026). A base é a quantidade do LOTE (a liberada ao criar o lote, que pode ser menor
-    que a da OP no Mega), nunca a da OP. A da OP só entra se o lote estiver sem quantidade (lote antigo).
+    Regras da Qualidade: ARK, 10% das peças do lote, arredondado para cima (26/11/2026); PIN e BOX, 1 medição
+    (01/12/2026). A base dos 10% é a quantidade do LOTE (a liberada ao criar o lote, que pode ser menor que a da OP no
+    Mega), nunca a da OP. A da OP só entra se o lote estiver sem quantidade (lote antigo).
     """
     if lote.qtd:
         qtd, base = lote.qtd, "lote"
     else:
         cadastro = cadastros_op(db, [lote.op]).get(lote.op)
         qtd, base = (cadastro.qt_lote or 0, "op") if cadastro else (0, "lote")
-    linhas = min(max(1, -(-qtd // 10)), LIMITE_CPS_DUREZA)  # -(-a // b): divisão arredondada para cima
-    return {"qtd": qtd, "base": base, "linhas": linhas}
+    dez_por_cento = lote.tipo == "ARK"
+    # -(-a // b): divisão arredondada para cima
+    linhas = min(max(1, -(-qtd // 10)), LIMITE_CPS_DUREZA) if dez_por_cento else 1
+    return {"qtd": qtd, "base": base, "linhas": linhas, "dez_por_cento": dez_por_cento}
 
 
 # ---------------------------------------------------------------- especificação (nunca inventar)

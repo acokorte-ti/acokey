@@ -727,3 +727,13 @@ a.gantt-cel:hover {
     gap: 4px;
   }
 }
+
+/* Gantt em grupos: em "Todos", o ARK (com a ordem de etapas dele) fica numa tabela própria */
+.gantt-grupo + .gantt-grupo {
+  margin-top: 18px;
+}
+
+.gantt-grupo-titulo {
+  margin: 0 0 6px;
+  font-size: 15px;
+}

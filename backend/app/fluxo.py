@@ -102,6 +102,13 @@ POR_CHAVE: dict[str, Etapa] = {e.chave: e for e in ETAPAS}
 INDICE: dict[str, int] = {e.chave: i for i, e in enumerate(ETAPAS)}
 CONCLUIDO = len(ETAPAS)
 
+# Ordem das colunas no Gantt quando o tipo segue outra sequência na fábrica (pedido da Qualidade, 01/12/2026).
+# Só exibição: a ordem de ETAPAS não muda (lotes.etapa guarda o índice). Etapa que não se aplica ao tipo fica de fora.
+ORDEM_GANTT: dict[str, tuple[str, ...]] = {
+    "ARK": ("receb_mp", "usinagem", "dim_final", "trat_termico", "dureza", "lab_ext", "lp", "fosfato", "visual",
+            "embalagem"),
+}  # fmt: skip
+
 
 @dataclass(frozen=True)
 class SituacaoSub:

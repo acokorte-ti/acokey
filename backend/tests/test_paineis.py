@@ -293,6 +293,29 @@ def test_gantt_uma_linha_por_op_com_a_situacao_de_cada_etapa(cliente, admin, db)
     assert dados["totais"]["ops"] == 3 and dados["totais"]["sem_lote"] == 1 and dados["totais"]["lotes"] == 2
 
 
+def test_gantt_do_ark_tem_ordem_propria_e_mostra_a_etapa_opcional_feita(cliente, admin, db):
+    """ARK: colunas na ordem da fábrica (só exibição; a ordem do fluxo não muda). Dureza/usinagem opcionais só
+    aparecem se feitas, sem contar no progresso."""
+    ordem = cliente.get("/api/gantt").json()["ordem_por_tipo"]
+    assert ordem["ARK"] == ["receb_mp", "usinagem", "dim_final", "trat_termico", "dureza", "lab_ext", "lp", "fosfato",
+                            "visual", "embalagem"]  # fmt: skip
+    assert set(ordem["ARK"]) == {e.chave for e in fluxo.ETAPAS if e.abrivel("ARK")}  # tudo o que o ARK usa, sem repetir
+    assert len(ordem["ARK"]) == len(set(ordem["ARK"])) and "PIN" not in ordem and "BOX" not in ordem
+
+    db.add(OrdemProducao(op="900001", tipo="ARK", coditem="99001", qt_lote=30))
+    ark = _lote(db, "26-4-900001", "900001", tipo="ARK", qtd=30)
+    _aprovar(db, ark, ate="trat_termico", quando=datetime(2026, 11, 2, 9, 0))
+    linha = cliente.get("/api/gantt").json()["linhas"][0]
+    pct_antes = linha["pct"]
+    assert linha["celulas"][fluxo.INDICE["dureza"]] == {"s": "na", "rotulo": ""}  # opcional não feita: "—"
+
+    db.add(Registro(lote_id=ark.id, etapa="dureza", sub="", status="aprovado", quando=datetime(2026, 11, 3, 8, 0)))
+    db.commit()
+    linha = cliente.get("/api/gantt").json()["linhas"][0]
+    assert linha["celulas"][fluxo.INDICE["dureza"]] == {"s": "aprovada", "rotulo": "03/11/2026", "opcional": True}
+    assert linha["pct"] == pct_antes  # a opcional não entra no progresso
+
+
 # ---------------------------------------------------------------- KPIs
 
 
