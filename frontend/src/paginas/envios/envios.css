@@ -468,3 +468,49 @@
     margin-left: 0;
   }
 }
+
+/* Janela "Preencher modelo do laboratório": escolha da foto do corpo de prova */
+.env-modelo-fotos {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.env-modelo-fotos legend {
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+
+.env-modelo-opcoes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+}
+
+.env-modelo-foto {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--borda);
+  border-radius: var(--raio);
+  cursor: pointer;
+}
+
+.env-modelo-foto img {
+  width: 100%;
+  height: 96px;
+  object-fit: cover;
+  border-radius: 4px;
+  background: var(--superficie);
+}
+
+.env-modelo-foto-marcada {
+  border-color: var(--info);
+  background: var(--info-fundo);
+}
+
+.env-modelo-sem-foto {
+  justify-content: center;
+  min-height: 96px;
+}

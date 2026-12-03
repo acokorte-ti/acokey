@@ -3,9 +3,10 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Cabecalho, Carregando, ErroCarga, Vazio } from '../../componentes/Estados';
 import { SeloTipo } from '../../componentes/Selos';
 import { api, consulta, enderecoApi } from '../../lib/api';
+import { useAvisos } from '../../lib/avisos';
 import { contemTermos, dataCurta, inteiro } from '../../lib/formato';
 import { useCarga } from '../../lib/useCarga';
-import { SeloDias, SeloStatusEnvio } from './comum';
+import { ModalMotivo, SeloDias, SeloStatusEnvio } from './comum';
 import type { AbaEnvios, EnvioResumo, ListaEnvios as Lista } from './tipos';
 
 const ABAS: { chave: AbaEnvios; rotulo: string }[] = [
@@ -14,7 +15,7 @@ const ABAS: { chave: AbaEnvios; rotulo: string }[] = [
   { chave: 'cancelados', rotulo: 'Cancelados' },
 ];
 
-function CartaoEnvio({ envio }: { envio: EnvioResumo }) {
+function CartaoEnvio({ envio, aoExcluir }: { envio: EnvioResumo; aoExcluir: (envio: EnvioResumo) => void }) {
   return (
     <article className="env-cartao">
       <div className="env-cartao-corpo">
@@ -44,6 +45,12 @@ function CartaoEnvio({ envio }: { envio: EnvioResumo }) {
         </p>
       </div>
       <div className="env-cartao-acoes">
+        {/* "Excluir" cancela com motivo (nada é apagado); retornado precisa ser reaberto antes */}
+        {envio.status === 'enviado' && (
+          <button type="button" className="botao botao-pequeno botao-perigo" onClick={() => aoExcluir(envio)}>
+            Excluir<span className="so-leitor"> o envio {envio.numero}</span>
+          </button>
+        )}
         <Link className="botao botao-pequeno" to={`/envios/${envio.id}`}>
           Abrir
         </Link>
@@ -60,6 +67,8 @@ export function ListaEnvios() {
   const aba = (ABAS.find((a) => a.chave === parametros.get('aba'))?.chave ?? 'ativos') as AbaEnvios;
   const lista = useCarga<Lista>((sinal) => api(`/envios${consulta({ aba })}`, { sinal }), [aba]);
   const [busca, setBusca] = useState('');
+  const [excluindo, setExcluindo] = useState<EnvioResumo | null>(null);
+  const avisos = useAvisos();
 
   const filtrados = useMemo(
     () =>
@@ -121,7 +130,7 @@ export function ListaEnvios() {
           ) : (
             <div className="env-cartoes">
               {filtrados.map((envio) => (
-                <CartaoEnvio key={envio.id} envio={envio} />
+                <CartaoEnvio key={envio.id} envio={envio} aoExcluir={setExcluindo} />
               ))}
             </div>
           )}
@@ -132,6 +141,25 @@ export function ListaEnvios() {
           )}
         </section>
       </div>
+      {excluindo && (
+        <ModalMotivo
+          titulo={`Excluir o envio ${excluindo.numero}`}
+          rotuloConfirmar="Excluir envio"
+          perigo
+          aoFechar={() => setExcluindo(null)}
+          aoConfirmar={async (motivo) => {
+            await api(`/envios/${excluindo.id}/status`, { metodo: 'POST', corpo: { status: 'cancelado', motivo } });
+            avisos.sucesso(`Envio ${excluindo.numero} excluído: ele foi para a aba Cancelados.`);
+            setExcluindo(null);
+            lista.recarregar();
+          }}
+        >
+          <p>
+            O envio <strong>{excluindo.numero}</strong> ({excluindo.prestador}) sai da lista de enviados e vai para a aba
+            Cancelados, com o motivo (nada é apagado). Isto não mexe em nada dos lotes.
+          </p>
+        </ModalMotivo>
+      )}
     </>
   );
 }

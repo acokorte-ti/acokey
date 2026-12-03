@@ -302,14 +302,15 @@ def test_modelo_do_laboratorio_preenche_so_as_celulas_marcadas(cliente, admin, d
     envio_id = cliente.post("/api/envios", json=corpo, headers=_h(admin)).json()["id"]
     # Sem o parâmetro do laboratório, não há botão nem documento
     assert cliente.get(f"/api/envios/{envio_id}").json()["modelo_ensaio"] is False
-    assert cliente.get(f"/api/envios/{envio_id}/modelo-ensaio").status_code == 409
+    assert cliente.post(f"/api/envios/{envio_id}/modelo-ensaio", json={}, headers=_h(admin)).status_code == 409
     parametros.gravar(db, "modelo_ensaio_prestador", "lab exemplo", "admin")
     parametros.gravar(db, "modelo_ensaio_arquivo", "modelo_teste.docx", "admin")
     parametros.gravar(db, "especificacao_codigo", "ESP-0001 rev.1", "admin")
     db.commit()
-    assert cliente.get(f"/api/envios/{envio_id}").json()["modelo_ensaio"] is True
+    detalhe = cliente.get(f"/api/envios/{envio_id}").json()
+    assert detalhe["modelo_ensaio"] is True and detalhe["modelo_rotulo"] == "LAB EXEMPLO"
 
-    r = cliente.get(f"/api/envios/{envio_id}/modelo-ensaio")
+    r = cliente.post(f"/api/envios/{envio_id}/modelo-ensaio", json={}, headers=_h(admin))  # sem ajustes: tudo calculado
     assert r.status_code == 200 and r.content.startswith(b"PK") and "attachment" in r.headers["content-disposition"]
     gerado = docx.Document(io.BytesIO(r.content))
     t0, t1, t2 = gerado.tables
@@ -334,7 +335,60 @@ def test_modelo_do_laboratorio_preenche_so_as_celulas_marcadas(cliente, admin, d
     # Outro prestador: o modelo não vale
     corpo = _corpo([lote.id], prestador="OUTRO LABORATORIO")
     outro = cliente.post("/api/envios", json=corpo, headers=_h(admin)).json()["id"]
-    assert cliente.get(f"/api/envios/{outro}/modelo-ensaio").status_code == 409
+    assert cliente.post(f"/api/envios/{outro}/modelo-ensaio", json={}, headers=_h(admin)).status_code == 409
+    assert cliente.get(f"/api/envios/{outro}/modelo-ensaio/previa").status_code == 409
+
+
+def test_modelo_com_data_identificacao_e_foto_conferidas_na_tela(cliente, admin, db, pasta_arquivos, como):
+    """A janela "Preencher modelo": data e identificação vêm prontas para conferir; a foto escolhida do envio entra
+    no lugar da imagem do modelo (abaixo da identificação), sem distorcer."""
+    lote = _base(db)
+    _modelo_docx(pasta_arquivos / "recursos" / "modelos" / "modelo_teste.docx")
+    parametros.gravar(db, "modelo_ensaio_prestador", "lab exemplo", "admin")
+    parametros.gravar(db, "modelo_ensaio_arquivo", "modelo_teste.docx", "admin")
+    db.commit()
+    envio_id = cliente.post("/api/envios", json=_corpo([lote.id], tipo="Ensaio de tração"), headers=_h(admin)).json()["id"]
+    url = f"/api/envios/{envio_id}/modelo-ensaio"
+
+    previa = cliente.get(f"{url}/previa").json()
+    assert previa["data"] == HOJE.isoformat() and previa["rotulo"] == "LAB EXEMPLO" and previa["fotos"] == []
+    assert previa["identificacao"] == "OP 900001 - 2 CPs\nTotal: 2 CPs"
+
+    largura, altura = 800, 400  # foto deitada: no quadro do modelo ela fica inteira, sem esticar
+    foto = Image.new("RGB", (largura, altura), (200, 30, 30))
+    saida = io.BytesIO()
+    foto.save(saida, "PNG")
+    r = cliente.post(f"/api/envios/{envio_id}/fotos", files=[("arquivos", ("cp1.png", saida.getvalue(), "image/png"))], headers=_h(admin))
+    assert r.status_code == 201, r.text
+    foto_id = cliente.get(f"{url}/previa").json()["fotos"][0]["id"]
+
+    corpo = {"data": "2026-12-02", "identificacao": "OP 900001 - CP 1 e 2\r\nCorrida M999/26", "foto_id": foto_id}
+    r = cliente.post(url, json=corpo, headers=_h(admin))
+    assert r.status_code == 200, r.text
+    gerado = docx.Document(io.BytesIO(r.content))
+    t0, t1, _t2 = gerado.tables
+    assert t0.rows[0].cells[1].text == "02/12/2026"
+    assert t1.rows[1].cells[1].text == "OP 900001 - CP 1 e 2\nCorrida M999/26"  # uma linha só, como digitado
+    desenhos = t1.rows[2].cells[1]._tc.xpath(".//w:drawing")
+    assert len(desenhos) == 1  # a imagem do modelo foi trocada (não somada)
+    extensao = desenhos[0].xpath(".//wp:extent")[0]
+    assert abs(int(extensao.get("cx")) / int(extensao.get("cy")) - largura / altura) < 0.01
+    rid = desenhos[0].xpath(".//a:blip")[0].get(
+        "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}embed")
+    assert gerado.part.related_parts[rid].content_type == "image/jpeg"  # a foto entra em JPEG
+    registro = db.scalars(select(Auditoria).where(Auditoria.acao == "GERAR_DOCX")).all()[-1]
+    assert registro.detalhes["foto"] == "cp1.png" and registro.detalhes["data"] == "2026-12-02"
+
+    # Foto de outro envio ou removida: recusada
+    outro = cliente.post("/api/envios", json=_corpo([lote.id], tipo="Ensaio de tração"), headers=_h(admin)).json()["id"]
+    assert cliente.post(f"/api/envios/{outro}/modelo-ensaio", json={"foto_id": foto_id}, headers=_h(admin)).status_code == 422
+    cliente.post(f"/api/envios/fotos/{foto_id}/remover", json={"motivo": "Foto tremida"}, headers=_h(admin))
+    assert cliente.post(url, json={"foto_id": foto_id}, headers=_h(admin)).status_code == 422
+
+    # Sem o módulo da expedição: sem acesso
+    pcp, csrf_pcp = como(modulos=["pcp"], login="semexpedicao")
+    assert pcp.get(f"{url}/previa").status_code == 403
+    assert pcp.post(url, json={}, headers=_h(csrf_pcp)).status_code == 403
 
 
 def test_envio_antigo_sem_data_nao_entra_no_alerta(db):

@@ -12,15 +12,20 @@ preenche SÓ as células marcadas literalmente "Preencher" no modelo e não mexe
 - Qual laboratório usa o modelo e qual é o arquivo ficam nos parâmetros (nada de nome de laboratório no código):
   `modelo_ensaio_prestador` (trecho do nome do prestador; vazio = o botão não aparece) e `modelo_ensaio_arquivo`
   (nome do .docx em recursos/modelos/; vazio = o único .docx da pasta).
+- Pela tela, antes de baixar, a pessoa confere a DATA e a IDENTIFICAÇÃO DA AMOSTRA (vêm preenchidas daqui) e escolhe
+  uma das fotos dos corpos de prova do envio, que entra no lugar da imagem que o modelo tem abaixo da identificação.
 """
 import io
 import unicodedata
 from copy import deepcopy
+from datetime import date
 from pathlib import Path
 
 import docx
-from docx.shared import RGBColor
+from docx.shared import Cm, Emu, RGBColor
 from docx.table import Table, _Cell, _Row
+from docx.text.paragraph import Paragraph
+from PIL import Image, ImageOps, UnidentifiedImageError
 from sqlalchemy.orm import Session
 
 from app import parametros
@@ -75,6 +80,11 @@ def modelo_disponivel(db: Session, prestador: str | None) -> bool:
     return prestador_usa_modelo(db, prestador) and arquivo_modelo(db) is not None
 
 
+def rotulo_modelo(db: Session) -> str:
+    """Nome do laboratório no botão ("Preencher modelo LAB EXEMPLO"), do parâmetro: nada de nome de laboratório no código."""
+    return parametros.ler(db, "modelo_ensaio_prestador", "").strip().upper()
+
+
 # ---------------------------------------------------------------- textos de cada grupo
 
 
@@ -123,6 +133,30 @@ def grupos_do_envio(db: Session, dados: dict) -> list[dict]:
                 "nome_material": material(tipo),
             })  # fmt: skip
     return grupos
+
+
+def _identificacoes(grupos: list[dict], papeis: frozenset[str] = frozenset()) -> list[str]:
+    """Identificação de cada grupo; se o modelo não tem coluna para o ensaio/material, a identificação diz qual é."""
+    varios_ensaios = len({g["nome_ensaio"] for g in grupos}) > 1
+    varios_materiais = len({g["nome_material"] for g in grupos}) > 1
+    saida = []
+    for grupo in grupos:
+        texto = grupo["identificacao"]
+        if varios_ensaios and "ensaio" not in papeis and grupo["nome_ensaio"]:
+            texto = f"{grupo['nome_ensaio']}\n{texto}"
+        if varios_materiais and "material" not in papeis:
+            texto = f"{grupo['nome_material']}\n{texto}"
+        saida.append(texto)
+    return saida
+
+
+def previa_modelo(db: Session, dados: dict) -> dict:
+    """O que a tela mostra para conferir antes de gerar: a data e a identificação (todos os grupos num texto só)."""
+    data = dados.get("data_emissao") or dados.get("data_envio")
+    return {
+        "data": data.isoformat() if data else None,
+        "identificacao": "\n\n".join(_identificacoes(grupos_do_envio(db, dados))),
+    }
 
 
 def _textos_gerais(db: Session, dados: dict) -> dict[str, str]:
@@ -243,16 +277,9 @@ def _preencher_linha_modelo(tabela: Table, linha: _Row, papeis: dict[int, str], 
         _ocupar_linha_vazia(novo)  # a linha nova ocupa o lugar de uma vazia do modelo: a tabela não cresce
         anterior = novo
         trs.append(novo)
-    varios_ensaios = len({g["nome_ensaio"] for g in grupos}) > 1
-    varios_materiais = len({g["nome_material"] for g in grupos}) > 1
-    for numero, (tr, grupo) in enumerate(zip(trs, grupos, strict=True), start=1):
+    identificacoes = _identificacoes(grupos, frozenset(papeis.values()))
+    for numero, (tr, grupo, identificacao) in enumerate(zip(trs, grupos, identificacoes, strict=True), start=1):
         nova = _Row(tr, tabela)
-        identificacao = grupo["identificacao"]
-        # Se o modelo não deixa escrever o ensaio/material na linha, a identificação diz qual é
-        if varios_ensaios and "ensaio" not in papeis.values() and grupo["nome_ensaio"]:
-            identificacao = f"{grupo['nome_ensaio']}\n{identificacao}"
-        if varios_materiais and "material" not in papeis.values():
-            identificacao = f"{grupo['nome_material']}\n{identificacao}"
         valores = {**gerais, **grupo, "identificacao": identificacao, "item": str(numero)}
         celulas = dict(_celulas(nova))
         for coluna, papel in papeis.items():
@@ -265,10 +292,73 @@ def _preencher_linha_modelo(tabela: Table, linha: _Row, papeis: dict[int, str], 
                     break
 
 
-def preencher_modelo(db: Session, caminho: Path, dados: dict) -> bytes:
+# ---------------------------------------------------------------- foto do corpo de prova
+
+
+def imagem_para_docx(conteudo: bytes) -> bytes:
+    """Foto (JPG/PNG) em pé (orientação do celular), reduzida e em JPEG, para não inchar o .docx."""
+    try:
+        with Image.open(io.BytesIO(conteudo)) as imagem:
+            imagem = ImageOps.exif_transpose(imagem).convert("RGB")
+            imagem.thumbnail((1600, 1600))
+            saida = io.BytesIO()
+            imagem.save(saida, "JPEG", quality=85, optimize=True)
+            return saida.getvalue()
+    except (UnidentifiedImageError, Image.DecompressionBombError, OSError, ValueError) as erro:
+        raise ValueError("A foto do corpo de prova não abriu como imagem.") from erro
+
+
+def _tamanho_no_quadro(jpeg: bytes, largura: int, _altura: int) -> tuple[int, int]:
+    """Tamanho (EMU) da foto, sem distorcer: a largura da imagem antiga do modelo e a altura que a foto pedir (no
+    máximo igual à largura). A linha da tabela cresce junto (altura "no mínimo", não fixa)."""
+    with Image.open(io.BytesIO(jpeg)) as imagem:
+        proporcao = imagem.width / imagem.height
+    if proporcao >= 1:
+        return largura, int(largura / proporcao)
+    return int(largura * proporcao), largura  # foto em pé: limita a altura à largura do quadro
+
+
+def _trocar_imagem(tabela: Table, depois_de, coluna: int, jpeg: bytes) -> None:
+    """Põe a foto no lugar da primeira imagem do modelo abaixo da identificação (mesma coluna), no tamanho do
+    quadro dela. Sem imagem no modelo, a foto vai para a própria célula da identificação."""
+    linhas = list(tabela.rows)
+    inicio = next(i for i, r in enumerate(linhas) if r._tr is depois_de) + 1
+    for linha in linhas[inicio:]:
+        celulas = linha.cells
+        if coluna >= len(celulas):
+            continue
+        desenhos = celulas[coluna]._tc.xpath(".//w:drawing")
+        if not desenhos:
+            continue
+        antigo = desenhos[0]
+        extensao = antigo.xpath(".//wp:extent")
+        largura, altura = (int(extensao[0].get("cx")), int(extensao[0].get("cy"))) if extensao else (Cm(6), Cm(6))
+        run_antigo = antigo.getparent()
+        paragrafo = Paragraph(run_antigo.getparent(), celulas[coluna])
+        nova_largura, nova_altura = _tamanho_no_quadro(jpeg, largura, altura)
+        run = paragrafo.add_run()
+        run.add_picture(io.BytesIO(jpeg), width=Emu(nova_largura), height=Emu(nova_altura))
+        run_antigo.addprevious(run._r)
+        run_antigo.getparent().remove(run_antigo)
+        return
+    celula = _Row(depois_de, tabela).cells[coluna]
+    celula.add_paragraph().add_run().add_picture(io.BytesIO(jpeg), width=Cm(6))
+
+
+def preencher_modelo(db: Session, caminho: Path, dados: dict, *, data: date | None = None, identificacao: str | None = None,
+                     foto: bytes | None = None) -> bytes:  # fmt: skip
+    """Preenche as células "Preencher". `data` e `identificacao` vêm da tela (conferidas pela pessoa) e valem no lugar
+    das calculadas; com `identificacao`, sai uma linha só. `foto` (JPEG de imagem_para_docx) troca a imagem do modelo."""
     documento = docx.Document(str(caminho))
     grupos = grupos_do_envio(db, dados)
     gerais = _textos_gerais(db, dados)
+    if data is not None:
+        gerais["data"] = data.strftime("%d/%m/%Y")
+    if identificacao is not None and identificacao.strip():
+        vazio = {"material": "", "ensaio": "", "norma": "", "quantidade": "", "nome_ensaio": "", "nome_material": ""}
+        grupos = [{**(grupos[0] if grupos else vazio), "identificacao": identificacao.strip(), "nome_ensaio": "",
+                   "nome_material": ""}]  # fmt: skip
+    lugar_da_foto: tuple[Table, object, int] | None = None
     for tabela in documento.tables:
         for linha in list(tabela.rows):
             if linha._tr.getparent() is None:
@@ -282,6 +372,12 @@ def preencher_modelo(db: Session, caminho: Path, dados: dict) -> bytes:
                 do_grupo |= {c: p for c, p in papeis.items() if p == "item"}
             if do_grupo and grupos:
                 _preencher_linha_modelo(tabela, linha, papeis, grupos, gerais)
+                coluna_id = next((c for c, p in papeis.items() if p == "identificacao"), None)
+                if coluna_id is not None and lugar_da_foto is None:
+                    ultima = linha._tr
+                    for _ in grupos[1:]:
+                        ultima = ultima.getnext()
+                    lugar_da_foto = (tabela, ultima, coluna_id)
                 continue
             for coluna, celula in marcadas:
                 if coluna in do_grupo:
@@ -289,6 +385,8 @@ def preencher_modelo(db: Session, caminho: Path, dados: dict) -> bytes:
                 valor = gerais.get(papeis[coluna], "")
                 if valor:
                     _escrever(celula, valor)
+    if foto is not None and lugar_da_foto is not None:
+        _trocar_imagem(*lugar_da_foto, foto)
     saida = io.BytesIO()
     documento.save(saida)
     return saida.getvalue()

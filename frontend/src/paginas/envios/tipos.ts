@@ -162,7 +162,18 @@ export interface EnvioDetalhe extends EnvioResumo {
   fotos: FotoEnvio[];
   /** O botão do modelo .docx do laboratório aparece. */
   modelo_ensaio: boolean;
+  /** Nome do laboratório no botão (em maiúsculas), do parâmetro modelo_ensaio_prestador. */
+  modelo_rotulo: string;
   pode_editar: boolean;
+}
+
+/** GET /envios/{id}/modelo-ensaio/previa: o que a janela do modelo mostra para conferir. */
+export interface PreviaModelo {
+  /** AAAA-MM-DD (emissão ou envio); null se o envio não tiver data. */
+  data: string | null;
+  identificacao: string;
+  fotos: FotoEnvio[];
+  rotulo: string;
 }
 
 /** Quantidades digitadas por lote (ficam guardadas mesmo se o lote for desmarcado e marcado de novo). */

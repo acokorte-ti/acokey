@@ -16,12 +16,12 @@ from datetime import date
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import fluxo, parametros
-from app.arquivos import IMAGENS, resposta_arquivo, salvar_upload
+from app.arquivos import IMAGENS, caminho_seguro, resposta_arquivo, salvar_upload
 from app.config import agora_local
 from app.db import get_db
 from app.estado import ultimos_registros
@@ -38,7 +38,15 @@ from app.expedicao import (
     numero_previsto,
 )
 from app.historico import registrar_evento
-from app.modelo_ensaio import arquivo_modelo, modelo_disponivel, preencher_modelo, prestador_usa_modelo
+from app.modelo_ensaio import (
+    arquivo_modelo,
+    imagem_para_docx,
+    modelo_disponivel,
+    preencher_modelo,
+    prestador_usa_modelo,
+    previa_modelo,
+    rotulo_modelo,
+)
 from app.models import (
     TIPOS_LOTE,
     EnvioPrestador,
@@ -322,6 +330,7 @@ def dados_envio(db: Session, envio: EnvioPrestador) -> dict:
         "norma_codigo": parametros.ler(db, "especificacao_codigo"),
         "fotos": [{"id": f.id, "nome": f.nome, "quando": f.quando, "legenda": f.legenda} for f in fotos],
         "modelo_ensaio": modelo_disponivel(db, envio.prestador),
+        "modelo_rotulo": rotulo_modelo(db),
         "pode_editar": envio.status != "cancelado",
     })  # fmt: skip
     return dados
@@ -728,17 +737,55 @@ def pdf(envio_id: int, db: Session = Depends(get_db), ctx: Contexto = Depends(EX
     return Response(conteudo, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{nome}"'})
 
 
-@rota.get("/envios/{envio_id}/modelo-ensaio")
-def modelo_ensaio(envio_id: int, db: Session = Depends(get_db), ctx: Contexto = Depends(EXPEDICAO)) -> Response:
-    """Modelo .docx de requisição de ensaio do laboratório, com as células "Preencher" preenchidas."""
-    envio = _buscar_envio(db, envio_id)
+def _modelo_do_envio(db: Session, envio: EnvioPrestador):
     if not prestador_usa_modelo(db, envio.prestador):
         raise HTTPException(409, "O modelo de requisição de ensaio só vale para o laboratório configurado nos parâmetros.")
     caminho = arquivo_modelo(db)
     if caminho is None:
         raise HTTPException(404, "O modelo de requisição de ensaio não foi encontrado no servidor. Avise o administrador.")
-    conteudo = preencher_modelo(db, caminho, dados_envio(db, envio))
-    auditar(db, ctx, "GERAR_DOCX", "envio_prestador", envio.id, {"numero": envio.numero, "modelo": caminho.name})
+    return caminho
+
+
+@rota.get("/envios/{envio_id}/modelo-ensaio/previa")
+def previa_modelo_ensaio(envio_id: int, db: Session = Depends(get_db), _: Contexto = Depends(EXPEDICAO)) -> dict:
+    """O que a janela "Preencher modelo" mostra para conferir: data, identificação da amostra e as fotos dos CPs."""
+    envio = _buscar_envio(db, envio_id)
+    _modelo_do_envio(db, envio)
+    dados = dados_envio(db, envio)
+    return previa_modelo(db, dados) | {"fotos": dados["fotos"], "rotulo": rotulo_modelo(db)}
+
+
+class ModeloEntrada(BaseModel):
+    data: date | None = None
+    identificacao: str | None = Field(default=None, max_length=2000)
+    foto_id: int | None = None  # foto dos corpos de prova do envio; sem ela, fica a imagem do modelo
+
+
+@rota.post("/envios/{envio_id}/modelo-ensaio")
+def modelo_ensaio(envio_id: int, corpo: ModeloEntrada, db: Session = Depends(get_db), ctx: Contexto = Depends(EXPEDICAO)) -> Response:
+    """Modelo .docx de requisição de ensaio do laboratório, com as células "Preencher" preenchidas (data e
+    identificação conferidas na tela) e a foto do corpo de prova escolhida no lugar da imagem do modelo."""
+    envio = _buscar_envio(db, envio_id)
+    caminho = _modelo_do_envio(db, envio)
+    foto, jpeg = None, None
+    if corpo.foto_id is not None:
+        foto = db.get(EnvioPrestadorFoto, corpo.foto_id)
+        if not foto or foto.envio_id != envio.id or foto.removido_em:
+            raise HTTPException(422, "Escolha uma das fotos deste envio.")
+        arquivo = caminho_seguro(foto.arquivo)
+        if arquivo is None or not arquivo.is_file():
+            raise HTTPException(422, "O arquivo da foto não foi encontrado no servidor. Escolha outra foto.")
+        try:
+            jpeg = imagem_para_docx(arquivo.read_bytes())
+        except ValueError as erro:
+            raise HTTPException(422, str(erro)) from erro
+    identificacao = None
+    if corpo.identificacao is not None:
+        identificacao = limpar_texto(corpo.identificacao).replace("\r\n", "\n").replace("\r", "\n").strip()
+    conteudo = preencher_modelo(db, caminho, dados_envio(db, envio), data=corpo.data, identificacao=identificacao, foto=jpeg)
+    detalhes = {"numero": envio.numero, "modelo": caminho.name, "foto": foto.nome if foto else None,
+                "data": corpo.data.isoformat() if corpo.data else None}  # fmt: skip
+    auditar(db, ctx, "GERAR_DOCX", "envio_prestador", envio.id, detalhes)
     db.commit()
     nome = f"Requisicao_ensaio_{envio.numero}.docx"
     return Response(

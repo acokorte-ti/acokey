@@ -4,15 +4,22 @@ import { Campo } from '../../componentes/Campo';
 import { Cabecalho, Carregando, ErroCarga, Faixa } from '../../componentes/Estados';
 import { Confirmacao, ModalFormulario } from '../../componentes/Modal';
 import { SeloTipo } from '../../componentes/Selos';
-import { api, baixarArquivo, enderecoApi, enviarArquivos, mensagemDeErro } from '../../lib/api';
+import { api, enderecoApi, enviarArquivos, mensagemDeErro } from '../../lib/api';
 import { useAvisos } from '../../lib/avisos';
 import { dataCurta, dataHoraLocal, inteiro } from '../../lib/formato';
 import { useCarga } from '../../lib/useCarga';
 import { ModalMotivo, NotaNatureza, pesoBr, QuadroEspecificacao, SeloDias, SeloStatusEnvio } from './comum';
+import { ModalModeloLaboratorio } from './ModeloLaboratorio';
 import { SlotsFotos } from './SlotsFotos';
 import type { EnvioDetalhe, FotoEnvio } from './tipos';
 
-type Acao = { tipo: 'retornado' } | { tipo: 'cancelar' } | { tipo: 'reabrir' } | { tipo: 'remover-foto'; foto: FotoEnvio } | null;
+type Acao =
+  | { tipo: 'retornado' }
+  | { tipo: 'cancelar' }
+  | { tipo: 'reabrir' }
+  | { tipo: 'modelo' }
+  | { tipo: 'remover-foto'; foto: FotoEnvio }
+  | null;
 
 /** Data de hoje no computador de quem usa (AAAA-MM-DD), para o padrão do campo de data. */
 function hojeLocal(): string {
@@ -119,7 +126,6 @@ export function DetalheEnvio() {
   const [erroAcao, setErroAcao] = useState<string | null>(null);
   const [novasFotos, setNovasFotos] = useState<File[]>([]);
   const [enviandoFotos, setEnviandoFotos] = useState(false);
-  const [baixando, setBaixando] = useState(false);
 
   if (envio.erro) {
     return (
@@ -175,25 +181,15 @@ export function DetalheEnvio() {
     }
   }
 
-  async function baixarModelo() {
-    setBaixando(true);
-    try {
-      await baixarArquivo(`/envios/${e.id}/modelo-ensaio`);
-    } catch (falha) {
-      avisos.erro(mensagemDeErro(falha));
-    } finally {
-      setBaixando(false);
-    }
-  }
-
   const botaoPdf = (
     <a className="botao" href={enderecoApi(`/envios/${e.id}/pdf`)} target="_blank" rel="noopener">
       Gerar PDF do envio<span className="so-leitor"> (abre em outra aba)</span>
     </a>
   );
-  const botaoModelo = e.modelo_ensaio && (
-    <button type="button" className="botao" onClick={() => void baixarModelo()} disabled={baixando}>
-      {baixando ? 'Preparando…' : 'Preencher modelo do laboratório (.docx)'}
+  // Modelo .docx do laboratório (parâmetros): abre a janela para conferir data, identificação e foto do CP
+  const botaoModelo = e.modelo_ensaio && e.status !== 'cancelado' && (
+    <button type="button" className="botao" onClick={() => setAcao({ tipo: 'modelo' })}>
+      Preencher modelo {e.modelo_rotulo || 'do laboratório'} (.docx)
     </button>
   );
 
@@ -218,7 +214,6 @@ export function DetalheEnvio() {
           </Link>
         )}
         {botaoPdf}
-        {botaoModelo}
       </Cabecalho>
 
       <section className="cartao">
@@ -357,6 +352,7 @@ export function DetalheEnvio() {
               Reabrir como enviado
             </button>
           )}
+          {botaoModelo}
           <Link className="botao botao-fantasma" to="/envios">
             ← Voltar
           </Link>
@@ -391,6 +387,15 @@ export function DetalheEnvio() {
           <p>O envio volta para a aba Enviados e a data de retorno é apagada.</p>
           {erroAcao && <p className="erro-formulario">{erroAcao}</p>}
         </Confirmacao>
+      )}
+      {acao?.tipo === 'modelo' && (
+        <ModalModeloLaboratorio
+          envioId={e.id}
+          numero={e.numero}
+          rotulo={e.modelo_rotulo || 'do laboratório'}
+          hoje={hojeLocal()}
+          aoFechar={fechar}
+        />
       )}
       {acao?.tipo === 'cancelar' && (
         <ModalMotivo
