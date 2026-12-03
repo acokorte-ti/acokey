@@ -126,6 +126,9 @@ interface PropsModalMotivo {
   titulo: string;
   children?: ReactNode;
   rotulo?: string;
+  /** Ajuda abaixo do campo (padrão: fica na auditoria) e exemplo dentro dele. */
+  dica?: string;
+  exemplo?: string;
   rotuloConfirmar: string;
   perigo?: boolean;
   aoFechar: () => void;
@@ -134,14 +137,25 @@ interface PropsModalMotivo {
 }
 
 /** Ação que exige motivo escrito (cancelar, remover foto): fica na auditoria, com o usuário. */
-export function ModalMotivo({ titulo, children, rotulo = 'Motivo', rotuloConfirmar, perigo = false, aoFechar, aoConfirmar }: PropsModalMotivo) {
+export function ModalMotivo({
+  titulo,
+  children,
+  rotulo = 'Motivo',
+  dica = 'Fica registrado na auditoria, com o seu usuário.',
+  exemplo,
+  rotuloConfirmar,
+  perigo = false,
+  aoFechar,
+  aoConfirmar,
+}: PropsModalMotivo) {
   const [motivo, setMotivo] = useState('');
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
   async function confirmar() {
     if (motivo.trim().length < 5) {
-      setErro('Escreva o motivo (pelo menos 5 letras).');
+      setErro(`Escreva o ${rotulo.toLowerCase()} (pelo menos 5 letras).`);
+      document.getElementById('env-motivo')?.focus();
       return;
     }
     setErro(null);
@@ -165,8 +179,17 @@ export function ModalMotivo({ titulo, children, rotulo = 'Motivo', rotuloConfirm
       perigo={perigo}
     >
       {children}
-      <Campo rotulo={rotulo} para="env-motivo" obrigatorio dica="Fica registrado na auditoria, com o seu usuário.">
-        <textarea id="env-motivo" rows={3} maxLength={2000} value={motivo} onChange={(e) => setMotivo(e.target.value)} />
+      <Campo rotulo={rotulo} para="env-motivo" obrigatorio dica={dica}>
+        <textarea
+          id="env-motivo"
+          rows={3}
+          maxLength={2000}
+          required
+          autoFocus
+          placeholder={exemplo}
+          value={motivo}
+          onChange={(e) => setMotivo(e.target.value)}
+        />
       </Campo>
     </ModalFormulario>
   );

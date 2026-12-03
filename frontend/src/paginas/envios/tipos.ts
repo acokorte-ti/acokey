@@ -66,6 +66,10 @@ export interface EnvioResumo {
   n_lotes: number;
   total_pecas: number;
   lotes: LoteDoEnvioResumo[];
+  /** Aba Cancelados: quem excluiu, quando e por quê. */
+  cancelado_em: string | null;
+  cancelado_por: string;
+  cancelado_motivo: string;
 }
 
 /** GET /envios?aba= */

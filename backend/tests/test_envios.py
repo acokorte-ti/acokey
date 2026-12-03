@@ -140,8 +140,9 @@ def test_situacao_retorno_reabertura_e_cancelamento(cliente, admin, db):
     assert r.status_code == 422 and "antes da data de envio" in r.json()["detail"]
     assert cliente.post(f"/api/envios/{envio_id}/status", json={"status": "retornado"}, headers=_h(admin)).status_code == 200
     assert cliente.get(f"/api/envios/{envio_id}").json()["data_retorno"] == str(HOJE)
-    r = cliente.post(f"/api/envios/{envio_id}/status", json={"status": "cancelado", "motivo": "engano"}, headers=_h(admin))
-    assert r.status_code == 409  # retornado só volta para enviado
+    r = cliente.post(f"/api/envios/{envio_id}/status", json={"status": "cancelado", "motivo": "erro"}, headers=_h(admin))
+    assert r.status_code == 422 and "motivo" in r.json()["detail"]  # excluir retornado também exige motivo (5 letras)
+    assert cliente.get(f"/api/envios/{envio_id}").json()["status"] == "retornado"
     assert cliente.post(f"/api/envios/{envio_id}/status", json={"status": "enviado"}, headers=_h(admin)).status_code == 200
     assert cliente.get(f"/api/envios/{envio_id}").json()["data_retorno"] is None
     r = cliente.post(f"/api/envios/{envio_id}/status", json={"status": "cancelado"}, headers=_h(admin))
@@ -156,6 +157,18 @@ def test_situacao_retorno_reabertura_e_cancelamento(cliente, admin, db):
     assert cliente.post(f"/api/envios/{envio_id}/status", json={"status": "xyz"}, headers=_h(admin)).status_code == 422
     acoes = db.scalars(select(Auditoria.acao).where(Auditoria.entidade == "envio_prestador")).all()
     assert "CANCELAR" in acoes and "STATUS" in acoes
+
+    # Envio retornado também pode ser excluído (com motivo); a aba Cancelados mostra quem, quando e por quê
+    retornado = cliente.post("/api/envios", json=_corpo([lote.id]), headers=_h(admin)).json()["id"]
+    assert cliente.post(f"/api/envios/{retornado}/status", json={"status": "retornado"}, headers=_h(admin)).status_code == 200
+    r = cliente.post(f"/api/envios/{retornado}/status", json={"status": "cancelado", "motivo": "Retorno lançado no envio errado"},
+                     headers=_h(admin))  # fmt: skip
+    assert r.status_code == 200, r.text
+    assert cliente.get(f"/api/envios/{retornado}").json()["data_retorno"] == str(HOJE)  # o histórico do retorno fica
+    cancelados = {e["id"]: e for e in cliente.get("/api/envios?aba=cancelados").json()["itens"]}
+    assert cancelados[retornado]["cancelado_motivo"] == "Retorno lançado no envio errado"
+    assert cancelados[retornado]["cancelado_por"] and cancelados[retornado]["cancelado_em"]
+    assert retornado not in {e["id"] for e in cliente.get("/api/envios?aba=retornados").json()["itens"]}
 
 
 def test_laudo_lancado_na_etapa_marca_o_retorno(cliente, admin, db):

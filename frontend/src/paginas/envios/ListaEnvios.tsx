@@ -4,7 +4,7 @@ import { Cabecalho, Carregando, ErroCarga, Vazio } from '../../componentes/Estad
 import { SeloTipo } from '../../componentes/Selos';
 import { api, consulta, enderecoApi } from '../../lib/api';
 import { useAvisos } from '../../lib/avisos';
-import { contemTermos, dataCurta, inteiro } from '../../lib/formato';
+import { contemTermos, dataCurta, dataHoraLocal, inteiro } from '../../lib/formato';
 import { useCarga } from '../../lib/useCarga';
 import { ModalMotivo, SeloDias, SeloStatusEnvio } from './comum';
 import type { AbaEnvios, EnvioResumo, ListaEnvios as Lista } from './tipos';
@@ -34,6 +34,13 @@ function CartaoEnvio({ envio, aoExcluir }: { envio: EnvioResumo; aoExcluir: (env
           {envio.responsavel && <> · por {envio.responsavel}</>}
           {envio.status === 'retornado' && envio.data_retorno && <> · retornou em {dataCurta(envio.data_retorno)}</>}
         </p>
+        {envio.status === 'cancelado' && (
+          <p className="env-cartao-linha env-excluido">
+            Excluído em {dataHoraLocal(envio.cancelado_em)}
+            {envio.cancelado_por && <> por {envio.cancelado_por}</>}
+            {envio.cancelado_motivo && <>: {envio.cancelado_motivo}</>}
+          </p>
+        )}
         <p className="env-cartao-linha">
           Lotes:{' '}
           {envio.lotes.map((lote, indice) => (
@@ -45,8 +52,8 @@ function CartaoEnvio({ envio, aoExcluir }: { envio: EnvioResumo; aoExcluir: (env
         </p>
       </div>
       <div className="env-cartao-acoes">
-        {/* "Excluir" cancela com motivo (nada é apagado); retornado precisa ser reaberto antes */}
-        {envio.status === 'enviado' && (
+        {/* "Excluir" cancela com motivo (nada é apagado): o envio vai para a aba Cancelados */}
+        {envio.status !== 'cancelado' && (
           <button type="button" className="botao botao-pequeno botao-perigo" onClick={() => aoExcluir(envio)}>
             Excluir<span className="so-leitor"> o envio {envio.numero}</span>
           </button>
@@ -144,6 +151,9 @@ export function ListaEnvios() {
       {excluindo && (
         <ModalMotivo
           titulo={`Excluir o envio ${excluindo.numero}`}
+          rotulo="Motivo da exclusão"
+          dica="Explique por que este envio está sendo excluído. Fica registrado na auditoria, com o seu usuário, e aparece na aba Cancelados."
+          exemplo="Ex.: lançado em duplicidade; prestador errado; envio não aconteceu."
           rotuloConfirmar="Excluir envio"
           perigo
           aoFechar={() => setExcluindo(null)}
@@ -155,8 +165,9 @@ export function ListaEnvios() {
           }}
         >
           <p>
-            O envio <strong>{excluindo.numero}</strong> ({excluindo.prestador}) sai da lista de enviados e vai para a aba
-            Cancelados, com o motivo (nada é apagado). Isto não mexe em nada dos lotes.
+            O envio <strong>{excluindo.numero}</strong> ({excluindo.prestador}) sai da aba{' '}
+            {excluindo.status === 'retornado' ? 'Retornados' : 'Enviados'} e vai para a aba Cancelados, com o motivo (nada é
+            apagado). Isto não mexe em nada dos lotes.
           </p>
         </ModalMotivo>
       )}

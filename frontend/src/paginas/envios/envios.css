@@ -509,3 +509,8 @@
   border-color: var(--info);
   background: var(--info-fundo);
 }
+
+/* Aba Cancelados: quem excluiu, quando e por quê */
+.env-excluido {
+  color: var(--erro);
+}

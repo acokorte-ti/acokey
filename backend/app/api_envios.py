@@ -101,7 +101,8 @@ PRESTADORES_POR_TIPO: dict[str, tuple[str, ...] | None] = {
     "Outro": None,
 }
 ABAS = {"ativos": "enviado", "retornados": "retornado", "cancelados": "cancelado"}
-TRANSICOES = {"enviado": {"retornado", "cancelado"}, "retornado": {"enviado"}, "cancelado": set()}
+# Excluir (cancelar com motivo) vale para enviado e retornado (pedido da Qualidade, 03/12/2026); cancelado não volta
+TRANSICOES = {"enviado": {"retornado", "cancelado"}, "retornado": {"enviado", "cancelado"}, "cancelado": set()}
 NOME_STATUS = {"enviado": "enviado", "retornado": "retornado", "cancelado": "cancelado"}
 DIAS_ALERTA = 10  # envio "enviado" há esse tanto de dias sem retorno vira alerta (lista e painel)
 PASTA_FOTOS = "envios_prestador/{id}/fotos"
@@ -274,6 +275,10 @@ def _resumo(envio: EnvioPrestador, itens: list[tuple[EnvioPrestadorLote, Lote]],
         "n_lotes": len(itens),
         "total_pecas": sum(lote.qtd or 0 for _, lote in itens),
         "lotes": [{"id": lote.id, "op": lote.op, "tipo": lote.tipo, "numero": lote.numero, "qtd": lote.qtd} for _, lote in itens],
+        # Aba Cancelados: quem excluiu, quando e por quê
+        "cancelado_em": envio.cancelado_em,
+        "cancelado_por": envio.cancelado_por,
+        "cancelado_motivo": envio.cancelado_motivo,
     }
 
 
@@ -630,7 +635,8 @@ class MudancaStatus(BaseModel):
 
 @rota.post("/envios/{envio_id}/status")
 def mudar_status(envio_id: int, corpo: MudancaStatus, db: Session = Depends(get_db), ctx: Contexto = Depends(EXPEDICAO)) -> dict:
-    """enviado → retornado | cancelado; retornado → enviado (reabrir). Cancelar exige motivo (nada é apagado)."""
+    """enviado → retornado | cancelado; retornado → enviado (reabrir) | cancelado. Cancelar ("Excluir" na tela) exige
+    motivo de pelo menos 5 letras (nada é apagado)."""
     envio = _buscar_envio(db, envio_id)
     novo = (corpo.status or "").strip()
     if novo not in TRANSICOES:

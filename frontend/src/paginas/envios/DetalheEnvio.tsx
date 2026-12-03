@@ -343,14 +343,19 @@ export function DetalheEnvio() {
                 Marcar como retornado
               </button>
               <button type="button" className="botao botao-perigo-contorno" onClick={() => setAcao({ tipo: 'cancelar' })}>
-                Cancelar envio
+                Excluir envio
               </button>
             </>
           )}
           {e.status === 'retornado' && (
-            <button type="button" className="botao" onClick={() => setAcao({ tipo: 'reabrir' })}>
-              Reabrir como enviado
-            </button>
+            <>
+              <button type="button" className="botao" onClick={() => setAcao({ tipo: 'reabrir' })}>
+                Reabrir como enviado
+              </button>
+              <button type="button" className="botao botao-perigo-contorno" onClick={() => setAcao({ tipo: 'cancelar' })}>
+                Excluir envio
+              </button>
+            </>
           )}
           {botaoModelo}
           <Link className="botao botao-fantasma" to="/envios">
@@ -399,19 +404,23 @@ export function DetalheEnvio() {
       )}
       {acao?.tipo === 'cancelar' && (
         <ModalMotivo
-          titulo={`Cancelar o envio ${e.numero}`}
-          rotuloConfirmar="Cancelar envio"
+          titulo={`Excluir o envio ${e.numero}`}
+          rotulo="Motivo da exclusão"
+          dica="Explique por que este envio está sendo excluído. Fica registrado na auditoria, com o seu usuário, e aparece na aba Cancelados."
+          exemplo="Ex.: lançado em duplicidade; prestador errado; envio não aconteceu."
+          rotuloConfirmar="Excluir envio"
           perigo
           aoFechar={fechar}
           aoConfirmar={async (motivo) => {
             await api(`/envios/${e.id}/status`, { metodo: 'POST', corpo: { status: 'cancelado', motivo } });
-            avisos.sucesso(`Envio ${e.numero} cancelado.`);
+            avisos.sucesso(`Envio ${e.numero} excluído: ele foi para a aba Cancelados.`);
             fechar();
             envio.recarregar();
           }}
         >
           <p>
-            O envio sai da lista de enviados, mas continua guardado (nada é apagado). Isto não mexe em nada dos lotes.
+            O envio vai para a aba Cancelados, com o motivo, e continua guardado (nada é apagado). Isto não mexe em nada dos
+            lotes.
           </p>
         </ModalMotivo>
       )}
