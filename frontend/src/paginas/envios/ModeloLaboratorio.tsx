@@ -1,7 +1,7 @@
 /**
  * Janela "Preencher modelo <LABORATÓRIO> (.docx)": a pessoa confere a DATA e a IDENTIFICAÇÃO DA AMOSTRA (vêm prontas
- * do envio), escolhe uma das fotos dos corpos de prova e baixa o .docx do modelo do laboratório preenchido.
- * O resto do documento sai como está no modelo (backend/app/modelo_ensaio.py).
+ * do envio), escolhe uma das fotos dos corpos de prova (vai no "preencher" de "Imagem Corpo de Prova") e baixa o .docx
+ * do modelo do laboratório preenchido. O resto do documento sai como está no modelo (backend/app/modelo_ensaio.py).
  */
 import { useEffect, useState } from 'react';
 import { Campo } from '../../componentes/Campo';
@@ -101,8 +101,8 @@ export function ModalModeloLaboratorio({ envioId, numero, rotulo, hoje, aoFechar
             <legend>Imagem do corpo de prova</legend>
             {fotos.length === 0 ? (
               <p className="dica">
-                Este envio não tem fotos dos corpos de prova: o modelo sai com a imagem que já tem. Para escolher uma foto,
-                anexe as fotos no envio antes.
+                Este envio não tem fotos dos corpos de prova: o campo da imagem sai como &quot;preencher&quot;, para completar à
+                mão. Para a foto sair no modelo, anexe as fotos no envio antes.
               </p>
             ) : (
               <div className="env-modelo-opcoes">
@@ -122,10 +122,6 @@ export function ModalModeloLaboratorio({ envioId, numero, rotulo, hoje, aoFechar
                     <span className="sub-linha">{foto.legenda || foto.nome}</span>
                   </label>
                 ))}
-                <label className={`env-modelo-foto env-modelo-sem-foto ${fotoId === '' ? 'env-modelo-foto-marcada' : ''}`}>
-                  <input type="radio" name="mod-foto" value="" checked={fotoId === ''} onChange={() => setFotoId('')} />
-                  <span className="sub-linha">Manter a imagem do modelo</span>
-                </label>
               </div>
             )}
           </fieldset>

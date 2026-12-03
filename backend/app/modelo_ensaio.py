@@ -13,10 +13,12 @@ preenche SÓ as células marcadas literalmente "Preencher" no modelo e não mexe
   `modelo_ensaio_prestador` (trecho do nome do prestador; vazio = o botão não aparece) e `modelo_ensaio_arquivo`
   (nome do .docx em recursos/modelos/; vazio = o único .docx da pasta).
 - Pela tela, antes de baixar, a pessoa confere a DATA e a IDENTIFICAÇÃO DA AMOSTRA (vêm preenchidas daqui) e escolhe
-  uma das fotos dos corpos de prova do envio, que entra no lugar da imagem que o modelo tem abaixo da identificação.
+  uma das fotos dos corpos de prova do envio, que entra no "preencher" da célula "Imagem Corpo de Prova" (no modelo,
+  uma tabela dentro da célula abaixo da identificação). As outras imagens do modelo ficam como estão.
 """
 import io
 import unicodedata
+from collections.abc import Iterator
 from copy import deepcopy
 from datetime import date
 from pathlib import Path
@@ -308,47 +310,48 @@ def imagem_para_docx(conteudo: bytes) -> bytes:
         raise ValueError("A foto do corpo de prova não abriu como imagem.") from erro
 
 
-def _tamanho_no_quadro(jpeg: bytes, largura: int, _altura: int) -> tuple[int, int]:
-    """Tamanho (EMU) da foto, sem distorcer: a largura da imagem antiga do modelo e a altura que a foto pedir (no
-    máximo igual à largura). A linha da tabela cresce junto (altura "no mínimo", não fixa)."""
+def _todas_as_tabelas(tabelas) -> Iterator[Table]:
+    """As tabelas do documento e as que estão dentro das células (o quadro da imagem do corpo de prova, no modelo, é
+    uma tabela dentro da célula)."""
+    for tabela in tabelas:
+        yield tabela
+        for linha in tabela.rows:
+            for _, celula in _celulas(linha):
+                yield from _todas_as_tabelas(celula.tables)
+
+
+def _lugar_da_foto(documento) -> tuple[_Cell, Paragraph] | None:
+    """O marcador "preencher" da célula da imagem do corpo de prova (a célula tem "Imagem" no texto, como "Imagem
+    Corpo de Prova"). As outras imagens do modelo (tabela de valores, desenho do CP) ficam onde estão."""
+    for tabela in _todas_as_tabelas(documento.tables):
+        for linha in tabela.rows:
+            for _, celula in _celulas(linha):
+                if "imagem" not in _normalizar(celula.text):
+                    continue
+                for paragrafo in celula.paragraphs:
+                    if _normalizar(paragrafo.text) == MARCADOR:
+                        return celula, paragrafo
+    return None
+
+
+def _por_a_foto(celula: _Cell, paragrafo: Paragraph, jpeg: bytes) -> None:
+    """Troca o marcador pela foto, sem distorcer: a largura da célula (menos a margem) e a altura que a foto pedir,
+    no máximo igual à largura (foto em pé). A linha cresce junto (altura "no mínimo" no modelo)."""
+    for filho in list(paragrafo._p):
+        if filho.tag.rpartition("}")[2] in _COM_TEXTO:
+            paragrafo._p.remove(filho)
+    largura = max(int(celula.width) - int(Cm(0.4)), int(Cm(3))) if celula.width else int(Cm(7))
     with Image.open(io.BytesIO(jpeg)) as imagem:
         proporcao = imagem.width / imagem.height
-    if proporcao >= 1:
-        return largura, int(largura / proporcao)
-    return int(largura * proporcao), largura  # foto em pé: limita a altura à largura do quadro
-
-
-def _trocar_imagem(tabela: Table, depois_de, coluna: int, jpeg: bytes) -> None:
-    """Põe a foto no lugar da primeira imagem do modelo abaixo da identificação (mesma coluna), no tamanho do
-    quadro dela. Sem imagem no modelo, a foto vai para a própria célula da identificação."""
-    linhas = list(tabela.rows)
-    inicio = next(i for i, r in enumerate(linhas) if r._tr is depois_de) + 1
-    for linha in linhas[inicio:]:
-        celulas = linha.cells
-        if coluna >= len(celulas):
-            continue
-        desenhos = celulas[coluna]._tc.xpath(".//w:drawing")
-        if not desenhos:
-            continue
-        antigo = desenhos[0]
-        extensao = antigo.xpath(".//wp:extent")
-        largura, altura = (int(extensao[0].get("cx")), int(extensao[0].get("cy"))) if extensao else (Cm(6), Cm(6))
-        run_antigo = antigo.getparent()
-        paragrafo = Paragraph(run_antigo.getparent(), celulas[coluna])
-        nova_largura, nova_altura = _tamanho_no_quadro(jpeg, largura, altura)
-        run = paragrafo.add_run()
-        run.add_picture(io.BytesIO(jpeg), width=Emu(nova_largura), height=Emu(nova_altura))
-        run_antigo.addprevious(run._r)
-        run_antigo.getparent().remove(run_antigo)
-        return
-    celula = _Row(depois_de, tabela).cells[coluna]
-    celula.add_paragraph().add_run().add_picture(io.BytesIO(jpeg), width=Cm(6))
+    tamanho = (largura, int(largura / proporcao)) if proporcao >= 1 else (int(largura * proporcao), largura)
+    paragrafo.add_run().add_picture(io.BytesIO(jpeg), width=Emu(tamanho[0]), height=Emu(tamanho[1]))
 
 
 def preencher_modelo(db: Session, caminho: Path, dados: dict, *, data: date | None = None, identificacao: str | None = None,
                      foto: bytes | None = None) -> bytes:  # fmt: skip
     """Preenche as células "Preencher". `data` e `identificacao` vêm da tela (conferidas pela pessoa) e valem no lugar
-    das calculadas; com `identificacao`, sai uma linha só. `foto` (JPEG de imagem_para_docx) troca a imagem do modelo."""
+    das calculadas; com `identificacao`, sai uma linha só. `foto` (JPEG de imagem_para_docx) entra no "preencher" da
+    célula "Imagem Corpo de Prova"; sem esse campo no modelo, ValueError."""
     documento = docx.Document(str(caminho))
     grupos = grupos_do_envio(db, dados)
     gerais = _textos_gerais(db, dados)
@@ -358,7 +361,6 @@ def preencher_modelo(db: Session, caminho: Path, dados: dict, *, data: date | No
         vazio = {"material": "", "ensaio": "", "norma": "", "quantidade": "", "nome_ensaio": "", "nome_material": ""}
         grupos = [{**(grupos[0] if grupos else vazio), "identificacao": identificacao.strip(), "nome_ensaio": "",
                    "nome_material": ""}]  # fmt: skip
-    lugar_da_foto: tuple[Table, object, int] | None = None
     for tabela in documento.tables:
         for linha in list(tabela.rows):
             if linha._tr.getparent() is None:
@@ -372,12 +374,6 @@ def preencher_modelo(db: Session, caminho: Path, dados: dict, *, data: date | No
                 do_grupo |= {c: p for c, p in papeis.items() if p == "item"}
             if do_grupo and grupos:
                 _preencher_linha_modelo(tabela, linha, papeis, grupos, gerais)
-                coluna_id = next((c for c, p in papeis.items() if p == "identificacao"), None)
-                if coluna_id is not None and lugar_da_foto is None:
-                    ultima = linha._tr
-                    for _ in grupos[1:]:
-                        ultima = ultima.getnext()
-                    lugar_da_foto = (tabela, ultima, coluna_id)
                 continue
             for coluna, celula in marcadas:
                 if coluna in do_grupo:
@@ -385,8 +381,11 @@ def preencher_modelo(db: Session, caminho: Path, dados: dict, *, data: date | No
                 valor = gerais.get(papeis[coluna], "")
                 if valor:
                     _escrever(celula, valor)
-    if foto is not None and lugar_da_foto is not None:
-        _trocar_imagem(*lugar_da_foto, foto)
+    if foto is not None:
+        lugar = _lugar_da_foto(documento)
+        if lugar is None:
+            raise ValueError('O modelo não tem o campo "preencher" da imagem do corpo de prova. Avise o administrador.')
+        _por_a_foto(*lugar, foto)
     saida = io.BytesIO()
     documento.save(saida)
     return saida.getvalue()

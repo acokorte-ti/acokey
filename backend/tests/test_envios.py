@@ -271,8 +271,11 @@ def test_pdf_do_envio_nunca_cita_o_cliente(cliente, admin, db):
     assert db.scalar(select(Auditoria).where(Auditoria.acao == "GERAR_PDF")) is not None
 
 
-def _modelo_docx(caminho):
-    """Modelo mínimo de requisição de ensaio: só as células marcadas "Preencher" podem mudar."""
+def _modelo_docx(caminho, quadro_da_foto=False):
+    """Modelo mínimo de requisição de ensaio: só as células marcadas "Preencher" podem mudar.
+
+    quadro_da_foto: como no modelo real, a linha da imagem tem uma tabela dentro da célula, com "Imagem Corpo de
+    Prova" + "preencher" à esquerda (lugar da foto) e as imagens fixas do modelo à direita."""
     doc = docx.Document()
     t0 = doc.add_table(rows=1, cols=4)
     for celula, texto in zip(t0.rows[0].cells, ["DATA:", "Preencher", "EMPRESA:", "Texto fixo da empresa"], strict=True):
@@ -284,7 +287,15 @@ def _modelo_docx(caminho):
         celula.text = texto
     for celula, texto in zip(t1.rows[1].cells, ["1", "Preencher", "Material fixo", "Ensaio fixo", "Preencher", ""], strict=True):
         celula.text = texto
-    t1.rows[2].cells[1].paragraphs[0].add_run().add_picture(io.BytesIO(_png()))  # linha com imagem: não é "vazia"
+    if quadro_da_foto:
+        quadro = t1.rows[2].cells[1].add_table(rows=1, cols=2)
+        esquerda, direita = quadro.rows[0].cells
+        esquerda.paragraphs[0].add_run("Imagem Corpo de Prova").bold = True
+        esquerda.add_paragraph().add_run("preencher")
+        direita.paragraphs[0].add_run().add_picture(io.BytesIO(_png()))  # tabela de valores do modelo: fica
+        direita.add_paragraph().add_run().add_picture(io.BytesIO(_png()))  # desenho do CP do modelo: fica
+    else:
+        t1.rows[2].cells[1].paragraphs[0].add_run().add_picture(io.BytesIO(_png()))  # linha com imagem: não é "vazia"
     t2 = doc.add_table(rows=2, cols=1)
     t2.rows[0].cells[0].text = "INFORMAÇÕES ADICIONAIS:"
     t2.rows[1].cells[0].text = "Preencher"
@@ -341,9 +352,9 @@ def test_modelo_do_laboratorio_preenche_so_as_celulas_marcadas(cliente, admin, d
 
 def test_modelo_com_data_identificacao_e_foto_conferidas_na_tela(cliente, admin, db, pasta_arquivos, como):
     """A janela "Preencher modelo": data e identificação vêm prontas para conferir; a foto escolhida do envio entra
-    no lugar da imagem do modelo (abaixo da identificação), sem distorcer."""
+    no "preencher" de "Imagem Corpo de Prova", sem distorcer, e as imagens fixas do modelo ficam."""
     lote = _base(db)
-    _modelo_docx(pasta_arquivos / "recursos" / "modelos" / "modelo_teste.docx")
+    _modelo_docx(pasta_arquivos / "recursos" / "modelos" / "modelo_teste.docx", quadro_da_foto=True)
     parametros.gravar(db, "modelo_ensaio_prestador", "lab exemplo", "admin")
     parametros.gravar(db, "modelo_ensaio_arquivo", "modelo_teste.docx", "admin")
     db.commit()
@@ -369,19 +380,30 @@ def test_modelo_com_data_identificacao_e_foto_conferidas_na_tela(cliente, admin,
     t0, t1, _t2 = gerado.tables
     assert t0.rows[0].cells[1].text == "02/12/2026"
     assert t1.rows[1].cells[1].text == "OP 900001 - CP 1 e 2\nCorrida M999/26"  # uma linha só, como digitado
-    desenhos = t1.rows[2].cells[1]._tc.xpath(".//w:drawing")
-    assert len(desenhos) == 1  # a imagem do modelo foi trocada (não somada)
+    esquerda, direita = t1.rows[2].cells[1].tables[0].rows[0].cells
+    assert [p.text for p in esquerda.paragraphs] == ["Imagem Corpo de Prova", ""]  # o "preencher" virou a foto
+    desenhos = esquerda._tc.xpath(".//w:drawing")
+    assert len(desenhos) == 1
     extensao = desenhos[0].xpath(".//wp:extent")[0]
     assert abs(int(extensao.get("cx")) / int(extensao.get("cy")) - largura / altura) < 0.01
     rid = desenhos[0].xpath(".//a:blip")[0].get(
         "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}embed")
     assert gerado.part.related_parts[rid].content_type == "image/jpeg"  # a foto entra em JPEG
+    fixas = direita._tc.xpath(".//w:drawing")  # as duas imagens do modelo, à direita, continuam as mesmas
+    assert len(fixas) == 2 and all(gerado.part.related_parts[f.xpath(".//a:blip")[0].get(
+        "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}embed")].content_type == "image/png" for f in fixas)
     registro = db.scalars(select(Auditoria).where(Auditoria.acao == "GERAR_DOCX")).all()[-1]
     assert registro.detalhes["foto"] == "cp1.png" and registro.detalhes["data"] == "2026-12-02"
 
     # Foto de outro envio ou removida: recusada
     outro = cliente.post("/api/envios", json=_corpo([lote.id], tipo="Ensaio de tração"), headers=_h(admin)).json()["id"]
     assert cliente.post(f"/api/envios/{outro}/modelo-ensaio", json={"foto_id": foto_id}, headers=_h(admin)).status_code == 422
+    # Modelo sem o campo da imagem do corpo de prova: a foto não tem onde entrar e a pessoa é avisada
+    _modelo_docx(pasta_arquivos / "recursos" / "modelos" / "modelo_sem_quadro.docx")
+    parametros.gravar(db, "modelo_ensaio_arquivo", "modelo_sem_quadro.docx", "admin")
+    db.commit()
+    r = cliente.post(url, json={"foto_id": foto_id}, headers=_h(admin))
+    assert r.status_code == 422 and "imagem do corpo de prova" in r.json()["detail"]
     cliente.post(f"/api/envios/fotos/{foto_id}/remover", json={"motivo": "Foto tremida"}, headers=_h(admin))
     assert cliente.post(url, json={"foto_id": foto_id}, headers=_h(admin)).status_code == 422
 

@@ -782,8 +782,11 @@ def modelo_ensaio(envio_id: int, corpo: ModeloEntrada, db: Session = Depends(get
     identificacao = None
     if corpo.identificacao is not None:
         identificacao = limpar_texto(corpo.identificacao).replace("\r\n", "\n").replace("\r", "\n").strip()
-    conteudo = preencher_modelo(db, caminho, dados_envio(db, envio), data=corpo.data, identificacao=identificacao, foto=jpeg)
-    detalhes = {"numero": envio.numero, "modelo": caminho.name, "foto": foto.nome if foto else None,
+    try:
+        conteudo = preencher_modelo(db, caminho, dados_envio(db, envio), data=corpo.data, identificacao=identificacao, foto=jpeg)
+    except ValueError as erro:  # o modelo não tem o campo da imagem do corpo de prova
+        raise HTTPException(422, str(erro)) from erro
+    detalhes ={"numero": envio.numero, "modelo": caminho.name, "foto": foto.nome if foto else None,
                 "data": corpo.data.isoformat() if corpo.data else None}  # fmt: skip
     auditar(db, ctx, "GERAR_DOCX", "envio_prestador", envio.id, detalhes)
     db.commit()
