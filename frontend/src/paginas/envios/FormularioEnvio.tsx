@@ -60,11 +60,14 @@ function inicioDoLote(lote: LoteDisponivel): QuantidadesLote {
   return { ...VAZIO, qt_liberar: String(lote.qtd || '') };
 }
 
-/** Peso bruto = peso líq. (de uma peça) × qtd liberada (vazia = o lote todo). */
+/** Acréscimo sobre o peso das peças no peso bruto do revestimento (pedido de 04/12/2026). */
+const ACRESCIMO_BRUTO = 0.1;
+
+/** Peso bruto = (peso líq. de uma peça × qtd liberada) + 10%. Qtd liberada vazia = o lote todo. */
 function pesoBruto(q: QuantidadesLote, lote: LoteDisponivel): string {
   const liq = decimalDe(q.peso_liq);
   const qtd = q.qt_liberar.trim() === '' ? lote.qtd : inteiroDe(q.qt_liberar);
-  return liq && qtd ? textoDoPeso(Math.round(liq * qtd * 1000) / 1000) : '';
+  return liq && qtd ? textoDoPeso(Math.round(liq * qtd * (1 + ACRESCIMO_BRUTO) * 1000) / 1000) : '';
 }
 
 /** Revestimento: peso líq. e valor de uma peça vêm do cadastro de desenhos e o peso bruto é calculado.
@@ -462,7 +465,7 @@ export function FormularioEnvio() {
           {tipoAtual?.preenche_pelo_cadastro && (
             <p className="dica">
               Neste serviço, o peso líquido (de uma peça) e o valor vêm do cadastro de desenhos (Cadastros › Especificações) e o peso
-              bruto é calculado: peso líquido × qtd liberada. Todos os campos podem ser alterados.
+              bruto é calculado: (peso líquido × qtd liberada) + 10%. Todos os campos podem ser alterados.
             </p>
           )}
           {selecionados.length === 0 ? (

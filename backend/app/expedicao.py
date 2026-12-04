@@ -26,8 +26,8 @@ _LOTE_COMPLETO = re.compile(r"^\d{2}-\d-\d+$")
 LIMITE_PESO = Decimal("9999999")  # a coluna é Numeric(10, 3)
 LIMITE_VALOR = Decimal("99999999")  # a coluna é Numeric(12, 2)
 # Peças que saem da fábrica para revestimento: no envio, peso líquido e valor vêm do cadastro de desenhos do item e o
-# peso bruto é o peso líquido x qtd liberada (tudo editável; pedido da Qualidade, 03/12/2026). No dashboard, viram o
-# filtro "Revestimento".
+# peso bruto é (peso líquido x qtd liberada) + 10%, calculado na tela (tudo editável; pedidos de 03 e 04/12/2026). No
+# dashboard, viram o filtro e o cartão "Revestimento".
 REVESTIMENTOS = ("Revestimento fosfato", "Revestimento oxidação negra")
 
 
