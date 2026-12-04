@@ -39,6 +39,8 @@ DISPOSICOES_NC = ("retrabalho", "sucata", "uso_como_esta", "anulada")
 STATUS_CARGA_TT = ("planejada", "em_andamento", "concluida", "cancelada")
 STATUS_ENVIO = ("enviado", "retornado", "cancelado")
 STATUS_OF = ("rascunho", "emitida", "faturada", "cancelada")
+# De onde veio a descrição do desenho: do cadastro de produtos do Mega, digitada (Mega fora do ar) ou do nome do PDF
+ORIGENS_DESCRICAO_DESENHO = ("mega", "manual", "pasta")
 
 
 def _em(valores: tuple[str, ...], coluna: str) -> str:
@@ -230,6 +232,36 @@ class EspecificacaoCota(Base):
     nominal: Mapped[str] = mapped_column(String(40), default="", server_default="")
     tol_min: Mapped[str] = mapped_column(String(40), default="", server_default="")
     tol_max: Mapped[str] = mapped_column(String(40), default="", server_default="")
+
+
+class Desenho(Base):
+    """Desenho de cada item (CODITEM), com a descrição do cadastro de produtos do Mega.
+
+    Antes o sistema lia os PDFs da pasta recursos/desenhos e tirava código e descrição do nome do arquivo; a tela
+    Especificações traz esses desenhos para cá uma vez (botão). O código do desenho com a revisão é digitado (o Mega
+    nem sempre tem a revisão). Peso e valor por peça preenchem o envio para revestimento. Nada é apagado: o PDF
+    trocado continua guardado e o caminho antigo fica na auditoria.
+    """
+
+    __tablename__ = "desenhos"
+    __table_args__ = (
+        CheckConstraint(_em(ORIGENS_DESCRICAO_DESENHO, "origem_descricao"), name="ck_desenhos_origem_descricao"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    coditem: Mapped[str] = mapped_column(String(40), unique=True)
+    descricao: Mapped[str] = mapped_column(String(300), default="", server_default="")
+    origem_descricao: Mapped[str] = mapped_column(String(10), default="manual", server_default="manual")
+    descricao_lida_em: Mapped[datetime | None] = mapped_column(DataHoraFuso)  # última leitura no Mega
+    codigo_desenho: Mapped[str] = mapped_column(String(120), default="", server_default="")  # "ABC-DE-PIN-18-22 REV 0"
+    arquivo: Mapped[str] = mapped_column(String(400), default="", server_default="")  # PDF, relativo à pasta de arquivos
+    nome_arquivo: Mapped[str] = mapped_column(String(255), default="", server_default="")
+    peso: Mapped[Decimal | None] = mapped_column(Numeric(10, 3))  # kg por peça
+    valor: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))  # R$ por peça
+    criado_em: Mapped[datetime | None] = mapped_column(DateTime)
+    criado_por: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    alterado_em: Mapped[datetime | None] = mapped_column(DateTime)
+    alterado_por: Mapped[str] = mapped_column(String(120), default="", server_default="")
 
 
 # ---------------------------------------------------------------- matéria-prima
@@ -478,6 +510,8 @@ class EnvioPrestadorLote(Base):
     volumes: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     peso_liq: Mapped[Decimal] = mapped_column(Numeric(10, 3), default=0, server_default="0")
     peso_bruto: Mapped[Decimal] = mapped_column(Numeric(10, 3), default=0, server_default="0")
+    # Valor por peça (R$) no PDF do envio; vem do cadastro de desenhos e fica gravado aqui (editável no envio)
+    valor: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=0, server_default="0")
 
 
 class EnvioPrestadorFoto(Base):

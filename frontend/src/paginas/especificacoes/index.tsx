@@ -1,14 +1,15 @@
 /* Especificações: limites por tipo (dureza, tração, Charpy) e cotas dimensionais por item/desenho. */
 import { useEffect, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Cabecalho, Carregando, ErroCarga, Faixa, Vazio } from '../../componentes/Estados';
+import { Cabecalho, Carregando, ErroCarga, Faixa } from '../../componentes/Estados';
 import { Confirmacao } from '../../componentes/Modal';
 import { SeloTipo } from '../../componentes/Selos';
-import { api, enderecoApi, mensagemDeErro } from '../../lib/api';
+import { api, mensagemDeErro } from '../../lib/api';
 import { useAvisos } from '../../lib/avisos';
 import { inteiro, TRACO } from '../../lib/formato';
 import { enterVaiParaProximo } from '../../lib/teclado';
 import { useAtrasado, useCarga } from '../../lib/useCarga';
+import { SecaoDesenhos } from './Desenhos';
 import type {
   CampoEspecificacao,
   Cota,
@@ -525,49 +526,12 @@ export function Especificacoes() {
             ))}
           </section>
 
-          <section className="cartao" aria-labelledby="esp-titulo-desenhos">
-            <h2 id="esp-titulo-desenhos">Desenhos cadastrados</h2>
-            <p className="dica">Classificação detectada automaticamente pelo nome do arquivo do desenho.</p>
-            {tela.desenhos.length === 0 ? (
-              <Vazio titulo="Nenhum desenho encontrado na pasta de desenhos." />
-            ) : (
-              <div className="tabela-rolagem">
-                <table className="tabela">
-                  <thead>
-                    <tr>
-                      <th scope="col">Código do item</th>
-                      <th scope="col">Classificação</th>
-                      <th scope="col">Descrição</th>
-                      <th scope="col">
-                        <span className="so-leitor">Ações</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {tela.desenhos.map((d) => (
-                      <tr key={d.coditem}>
-                        <td className="mono">
-                          <strong>{d.coditem}</strong>
-                        </td>
-                        <td>{d.classificacao ? <SeloTipo tipo={d.classificacao} /> : TRACO}</td>
-                        <td>{d.descricao}</td>
-                        <td>
-                          <span className="acoes-linha">
-                            <a href={enderecoApi(`/recursos/desenhos/${encodeURIComponent(d.coditem)}`)} target="_blank" rel="noopener" className="botao-link">
-                              Ver desenho<span className="so-leitor"> (abre em outra aba)</span>
-                            </a>
-                            <button type="button" className="botao-link" onClick={() => abrirItem(d.coditem)}>
-                              Cotas{d.n_cotas > 0 && ` (${inteiro(d.n_cotas)})`}
-                            </button>
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
+          <SecaoDesenhos
+            tela={tela}
+            aoMudarLista={(desenhos) => carga.definir({ ...tela, desenhos })}
+            recarregar={carga.recarregar}
+            abrirItem={abrirItem}
+          />
 
           <SecaoCotas tela={tela} podeEditar={tela.pode_editar} aoMudar={carga.recarregar} abrirItem={abrirItem} />
         </div>

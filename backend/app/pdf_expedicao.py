@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from app import parametros
 from app.arquivos import caminho_seguro
-from app.expedicao import lote_com_qtd, peso, peso_sempre
+from app.expedicao import lote_com_qtd, moeda, peso, peso_sempre
 from app.models import EnvioPrestadorFoto, OrdemFaturamento
 from app.pdf_comum import LARGURA_UTIL, LOGO, empresa, fontes
 
@@ -155,10 +155,11 @@ def _lotes_do_envio(e: _Estilos, dados: dict) -> list:
     rotulo = lambda texto: Paragraph(f"<b>{texto}</b>", e.rotulo)  # noqa: E731
     v = lambda texto: Paragraph(_t(texto), e.valor)  # noqa: E731
     if dados["modo_pecas"]:
-        # Revestimento / NDT / outro: 10 colunas e totais para o transporte
-        titulos = ("OP", "Tipo", "Lote", "COD.", "Descrição", "Material", "Qtd lib.", "Vol.", "Peso líq.", "Peso bruto")
+        # Revestimento / NDT / outro: 11 colunas e totais para o transporte. O valor é por peça (cadastro de desenhos)
+        titulos = ("OP", "Tipo", "Lote", "COD.", "Descrição", "Material", "Qtd lib.", "Vol.", "Peso líq.", "Peso bruto",
+                   "Valor unit.")  # fmt: skip
         linhas = [[rotulo(t) for t in titulos]]
-        larguras = [14 * mm, 10 * mm, 22 * mm, 16 * mm, 36 * mm, 26 * mm, 14 * mm, 10 * mm, 18 * mm, 20 * mm]  # 186 mm
+        larguras = [13 * mm, 9 * mm, 21 * mm, 15 * mm, 28 * mm, 19 * mm, 13 * mm, 9 * mm, 18 * mm, 20 * mm, 21 * mm]  # 186 mm
         total_qtd = total_vol = 0
         total_liq = total_bruto = 0.0
         for item in itens:
@@ -169,9 +170,9 @@ def _lotes_do_envio(e: _Estilos, dados: dict) -> list:
             total_bruto += item["peso_bruto"]
             linhas.append([v(item["op"]), v(item["tipo"]), v(item["numero"] or "—"), v(item["coditem"] or "—"),
                            Paragraph(_t(item["descricao"] or "—"), e.rotulo), v(item["material"]), v(qtd), v(item["volumes"]),
-                           v(peso(item["peso_liq"])), v(peso(item["peso_bruto"]))])  # fmt: skip
+                           v(peso(item["peso_liq"])), v(peso(item["peso_bruto"])), v(moeda(item.get("valor")))])  # fmt: skip
         b = lambda texto: Paragraph(f"<b>{_t(texto)}</b>", e.valor)  # noqa: E731
-        linhas.append([b("Total"), "", "", "", "", "", b(total_qtd), b(total_vol), b(peso(total_liq)), b(peso(total_bruto))])
+        linhas.append([b("Total"), "", "", "", "", "", b(total_qtd), b(total_vol), b(peso(total_liq)), b(peso(total_bruto)), ""])
         titulo = Paragraph(f"<b>Lotes incluídos ({len(itens)})</b>  <font size='7' color='#555555'>— totais ao fim para fins de "
                            "transporte</font>", e.secao)  # fmt: skip
         return [titulo, _tabela_lotes(linhas, larguras, 5, 6)]

@@ -625,7 +625,7 @@ def _info_visual(db: Session, lote: Lote) -> dict:
     parafuso = "Sextavado M10x10mm ou M10x12mm" if ark else "Sextavado M6x1x10mm"
     designacao = "ARK" if ark else ler_param(db, PARAM_DESIGNACAO)
     designacao_laser = "ARK" if ark else ler_param(db, PARAM_DESIGNACAO_LASER)
-    diametro = re.search(r"(\d{2}-\d{2})", descricao_do_desenho(lote) or desenho or "")  # do nome inteiro do PDF
+    diametro = re.search(r"(\d{2}-\d{2})", descricao_do_desenho(db, lote) or desenho or "")  # da descrição do item
     return {
         "cliente": cliente_da_op(db, cadastro),
         "nome_peca": nome_peca(db, lote, cadastro),

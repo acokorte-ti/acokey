@@ -5,7 +5,7 @@ from decimal import Decimal
 
 import pymupdf
 import pytest
-from conftest import lote_exemplo
+from conftest import desenho_exemplo, lote_exemplo
 from PIL import Image
 from sqlalchemy import select
 
@@ -351,9 +351,7 @@ def test_rip35_do_ark_com_figura_item_desenho_cargo_e_equipamento_comprido(db, b
                        marca="Marca Exemplo de Nome Bem Comprido", certificado="0002/26-EXEMPLO-DE-CERTIFICADO",
                        data_calibracao=date(2026, 1, 10), validade_calibracao=date(2027, 1, 10)))  # fmt: skip
     db.commit()
-    desenhos = pasta_arquivos / "recursos" / "desenhos"
-    desenhos.mkdir(parents=True)
-    (desenhos / "ORIGEM - 7654321 CHAVETA EXEMPLO ARK 99XY-99XY-99 51,5x26,6x120mm DES ABCDEF99XY99 REV 0.pdf").write_bytes(b"%PDF")
+    desenho_exemplo(db, "7654321", "CHAVETA EXEMPLO ARK 99XY-99XY-99 51,5x26,6x120mm DES ABCDEF99XY99 REV 0")
     (pasta_arquivos / "recursos" / "relatorios" / "dureza_ark.png").write_bytes(_png((10, 200, 10)))
     ark = lote_exemplo(db, numero="26-4-900002", op="900002", tipo="ARK", coditem="7654321")
     qualidade, csrf = como(modulos=["qualidade"], pode_aprovar=True, login="gerente", nome="Beltrano Garantia")

@@ -21,6 +21,8 @@ export interface TipoServico {
   tipos_prestador: string[] | null;
   mostrar_tracao: boolean;
   mostrar_charpy: boolean;
+  /** Revestimento fosfato e oxidação negra: peso líq. e valor vêm do cadastro de desenhos (Cadastros › Especificações). */
+  preenche_pelo_cadastro: boolean;
 }
 
 export interface PrestadorOpcao {
@@ -90,6 +92,10 @@ export interface LoteDisponivel {
   coditem: string;
   cliente: string;
   etapa_atual: string;
+  /** Peso de uma peça (kg) no cadastro de desenhos; null = não cadastrado. */
+  peso_item: number | null;
+  /** Valor de uma peça (R$) no cadastro de desenhos; null = não cadastrado. */
+  valor_item: number | null;
 }
 
 /** [rótulo, valor] */
@@ -128,6 +134,8 @@ export interface ItemEnvio {
   volumes: number;
   peso_liq: number;
   peso_bruto: number;
+  /** Valor de uma peça (R$) gravado no envio; 0 = não informado. */
+  valor: number;
   /** O laudo/retorno já foi lançado na etapa do lote. */
   retornou: boolean;
 }
@@ -188,6 +196,7 @@ export interface QuantidadesLote {
   volumes: string;
   peso_liq: string;
   peso_bruto: string;
+  valor: string;
 }
 
 /** Corpo de POST /envios e PUT /envios/{id} */
@@ -206,6 +215,7 @@ export interface EnvioEntrada {
     volumes: number;
     peso_liq: string;
     peso_bruto: string;
+    valor: string;
   }[];
 }
 

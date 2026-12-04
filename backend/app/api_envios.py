@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app import desenhos as cadastro_desenhos
 from app import fluxo, parametros
 from app.arquivos import IMAGENS, caminho_seguro, resposta_arquivo, salvar_upload
 from app.config import agora_local
@@ -32,6 +33,7 @@ from app.expedicao import (
     descricao_curta,
     etapas_atuais,
     ler_peso,
+    ler_valor,
     material,
     material_especificacao,
     numero_br,
@@ -73,6 +75,9 @@ TIPOS_ENVIO = (
     "Outro",
 )
 ENSAIOS = frozenset({"Ensaio de tração", "Ensaio Charpy", "Ensaio de tração + Charpy"})
+# Peças que saem da fábrica para revestimento: peso líquido e valor vêm do cadastro de desenhos do item e o peso
+# bruto é o peso líquido x qtd liberada (tudo editável no envio; pedido da Qualidade, 03/12/2026)
+REVESTIMENTOS = frozenset({"Revestimento fosfato", "Revestimento oxidação negra"})
 COM_TRACAO = frozenset({"Ensaio de tração", "Ensaio de tração + Charpy"})
 COM_CHARPY = frozenset({"Ensaio Charpy", "Ensaio de tração + Charpy"})
 # Etapa do lote em que o retorno do prestador é lançado (para saber se o laudo já chegou)
@@ -131,7 +136,7 @@ def natureza(tipo_servico: str) -> dict[str, str]:
     pecas (laranja) = as peças saem fisicamente; outro (cinza)."""
     if tipo_servico in ENSAIOS:
         return {"classe": "cp", "texto": "Envio de corpos de prova (CPs) para ensaio mecânico — as peças do lote permanecem na fábrica."}
-    if tipo_servico in ("Revestimento fosfato", "Revestimento oxidação negra"):
+    if tipo_servico in REVESTIMENTOS:
         return {"classe": "pecas", "texto": "Envio das peças do lote para revestimento — as peças saem fisicamente da fábrica."}
     if tipo_servico == "NDT - líquido penetrante":
         return {
@@ -302,7 +307,7 @@ def dados_envio(db: Session, envio: EnvioPrestador) -> dict:
             "qt_cp_tracao": item.qt_cp_tracao or 0, "qt_cp_impacto": item.qt_cp_impacto or 0,
             "qt_liberar": item.qt_liberar or 0, "volumes": item.volumes or 0,
             "peso_liq": float(item.peso_liq or 0), "peso_bruto": float(item.peso_bruto or 0),
-            "retornou": retornou.get(lote.id, False),
+            "valor": float(item.valor or 0), "retornou": retornou.get(lote.id, False),
         })  # fmt: skip
     fotos = db.scalars(
         select(EnvioPrestadorFoto)
@@ -366,7 +371,8 @@ def opcoes(db: Session = Depends(get_db), ctx: Contexto = Depends(EXPEDICAO)) ->
     return {
         "tipos": [
             {"valor": t, "modo_pecas": modo_pecas(t), "natureza": natureza(t), "rotulo_fotos": rotulo_fotos(t),
-             "tipos_prestador": PRESTADORES_POR_TIPO.get(t), "mostrar_tracao": t in COM_TRACAO, "mostrar_charpy": t in COM_CHARPY}
+             "tipos_prestador": PRESTADORES_POR_TIPO.get(t), "mostrar_tracao": t in COM_TRACAO, "mostrar_charpy": t in COM_CHARPY,
+             "preenche_pelo_cadastro": t in REVESTIMENTOS}
             for t in TIPOS_ENVIO
         ],
         "prestadores": [{"razao_social": p.razao_social, "codigo": p.codigo, "tipo_servico": p.tipo_servico} for p in prestadores],
@@ -412,6 +418,8 @@ def lotes_disponiveis(
     etapas = etapas_atuais(db, lotes)
     cad = cadastro_ops(db, [lote.op for lote in lotes])
     padrao_cliente = parametros.ler(db, "cliente_nome_curto")
+    coditens = {lote.id: lote.coditem or getattr(cad.get((lote.op or "").strip()), "coditem", "") for lote in lotes}
+    desenhos = cadastro_desenhos.por_item(db, coditens.values())
     saida = []
     for lote in lotes:
         indice, rotulo = etapas[lote.id]
@@ -420,10 +428,19 @@ def lotes_disponiveis(
         op = cad.get((lote.op or "").strip())
         saida.append({
             "id": lote.id, "op": lote.op, "tipo": lote.tipo, "numero": lote.numero, "qtd": lote.qtd or 0,
-            "corrida": lote.corrida, "coditem": lote.coditem or (op.coditem if op else ""),
+            "corrida": lote.corrida, "coditem": coditens[lote.id],
             "cliente": cliente_curto(db, op.cliente if op else "", padrao_cliente), "etapa_atual": rotulo,
+            # Peso e valor por peça do cadastro de desenhos (None = não cadastrado): o formulário preenche o revestimento
+            **_do_cadastro(desenhos.get(coditens[lote.id])),
         })  # fmt: skip
     return {"lotes": saida, "natureza": natureza(tipo_servico) if tipo_servico else None}
+
+
+def _do_cadastro(desenho) -> dict:
+    return {
+        "peso_item": float(desenho.peso) if desenho is not None and desenho.peso is not None else None,
+        "valor_item": float(desenho.valor) if desenho is not None and desenho.valor is not None else None,
+    }
 
 
 @rota.get("/envios/especificacao")
@@ -459,6 +476,7 @@ class ItemEnvio(BaseModel):
     volumes: int = 0
     peso_liq: float | str | None = None
     peso_bruto: float | str | None = None
+    valor: float | str | None = None
 
 
 class EnvioEntrada(BaseModel):
@@ -504,6 +522,7 @@ def _validar(db: Session, corpo: EnvioEntrada, ja_no_envio: set[int]) -> tuple[d
             raise HTTPException(422, f"Quantidade grande demais no lote {lote.numero}.")
         item.peso_liq = str(ler_peso(item.peso_liq, lote.numero))
         item.peso_bruto = str(ler_peso(item.peso_bruto, lote.numero))
+        item.valor = str(ler_valor(item.valor, lote.numero))
         itens.append((item, lote))
     if not itens:
         raise HTTPException(422, "Selecione ao menos um lote.")
@@ -525,6 +544,7 @@ def _gravar_item(vinculo: EnvioPrestadorLote, item: ItemEnvio) -> None:
     vinculo.volumes = item.volumes
     vinculo.peso_liq = decimal(item.peso_liq)
     vinculo.peso_bruto = decimal(item.peso_bruto)
+    vinculo.valor = decimal(item.valor)
 
 
 def _quantidades(vinculo: EnvioPrestadorLote) -> dict:
@@ -532,6 +552,7 @@ def _quantidades(vinculo: EnvioPrestadorLote) -> dict:
         "qt_cp_tracao": vinculo.qt_cp_tracao or 0, "qt_cp_impacto": vinculo.qt_cp_impacto or 0,
         "qt_liberar": vinculo.qt_liberar or 0, "volumes": vinculo.volumes or 0,
         "peso_liq": str(decimal(vinculo.peso_liq)), "peso_bruto": str(decimal(vinculo.peso_bruto)),
+        "valor": str(decimal(vinculo.valor)),
     }  # fmt: skip
 
 

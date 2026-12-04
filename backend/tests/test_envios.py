@@ -5,7 +5,7 @@ from decimal import Decimal
 
 import docx
 import pymupdf
-from conftest import lote_exemplo
+from conftest import desenho_exemplo, lote_exemplo
 from PIL import Image
 from sqlalchemy import select
 
@@ -432,3 +432,32 @@ def test_envio_antigo_sem_data_nao_entra_no_alerta(db):
     db.add(EnvioPrestador(numero="EP-2025-002", status="retornado", data_envio=date(2025, 1, 2)))
     db.commit()
     assert envios_sem_retorno(db) == [] and lote.id
+
+
+def test_revestimento_traz_peso_e_valor_do_cadastro_de_desenhos_e_o_pdf_mostra_o_valor(cliente, admin, db):
+    lote = _base(db)  # o lote não tem código: vale o da OP (123456)
+    desenho = desenho_exemplo(db, "123456", peso=Decimal("0.235"), valor=Decimal("12.5"))
+    r = cliente.get("/api/envios/lotes-disponiveis?tipo_servico=Revestimento fosfato").json()
+    assert r["lotes"][0]["coditem"] == "123456" and r["lotes"][0]["peso_item"] == 0.235 and r["lotes"][0]["valor_item"] == 12.5
+    tipos = {t["valor"]: t["preenche_pelo_cadastro"] for t in cliente.get("/api/envios/opcoes").json()["tipos"]}
+    assert tipos["Revestimento fosfato"] and tipos["Revestimento oxidação negra"]
+    assert not tipos["Outro"] and not tipos["NDT - líquido penetrante"] and not tipos["Ensaio Charpy"]
+
+    corpo = _corpo([lote.id], tipo="Revestimento fosfato", prestador="REVESTIDORA EXEMPLO")
+    item = {"lote_id": lote.id, "qt_liberar": 72, "volumes": 1, "peso_liq": "0,235", "peso_bruto": "16,92", "valor": "abc"}
+    r = cliente.post("/api/envios", json=corpo | {"itens": [item]}, headers=_h(admin))
+    assert r.status_code == 422 and "Valor inválido no lote" in r.json()["detail"]
+    r = cliente.post("/api/envios", json=corpo | {"itens": [item | {"valor": "12,50"}]}, headers=_h(admin))
+    assert r.status_code == 201, r.text
+    envio_id = r.json()["id"]
+    # O valor fica gravado no envio: mudar o cadastro depois não mexe nele
+    desenho.valor = Decimal("99")
+    db.commit()
+    d = cliente.get(f"/api/envios/{envio_id}").json()
+    assert d["itens"][0]["valor"] == 12.5 and d["itens"][0]["peso_liq"] == 0.235 and d["itens"][0]["peso_bruto"] == 16.92
+
+    pdf = cliente.get(f"/api/envios/{envio_id}/pdf")
+    with pymupdf.open(stream=pdf.content, filetype="pdf") as documento:
+        texto = "\n".join(p.get_text() for p in documento)
+    for esperado in ("Valor unit.", "R$ 12,50", "0,235 kg", "16,92 kg"):
+        assert esperado in texto, esperado

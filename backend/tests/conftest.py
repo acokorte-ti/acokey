@@ -138,3 +138,13 @@ def lote_exemplo(db, numero="26-4-900001", tipo="PIN", op="900001", qtd=72, **ex
     db.add(lote)
     db.commit()
     return lote
+
+
+def desenho_exemplo(db, coditem="12345", descricao="CHAVETA PIN EXEMPLO", codigo_desenho="", **extra):
+    """Desenho fictício gravado direto no cadastro de desenhos (com commit)."""
+    from app.models import Desenho
+
+    desenho = Desenho(coditem=coditem, descricao=descricao, origem_descricao="mega", codigo_desenho=codigo_desenho, **extra)
+    db.add(desenho)
+    db.commit()
+    return desenho

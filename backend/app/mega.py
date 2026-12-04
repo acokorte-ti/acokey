@@ -12,7 +12,8 @@ Padrão dos sistemas internos (o mesmo do EstoqueACK e dos Indicadores de Manute
 O que vem do Mega hoje: as ORDENS DE PRODUÇÃO das chavetas (antiga planilha "Cadastro_Lote_*.xlsx") e, como
 referência, o pedido de origem, o cliente, o pedido do cliente (PO) e as notas fiscais de saída; e as ENTRADAS de
 peças fundidas (NF, data, fornecedor, peça e quantidade), lidas na hora para ajudar a lançar a corrida na tela
-Matéria-prima. A corrida não existe no Mega. Mapeamento e validação: docs/integracao_mega.md.
+Matéria-prima. A corrida não existe no Mega. E a DESCRIÇÃO de cada item do cadastro de desenhos (tela
+Especificações), lida na hora em que o desenho é cadastrado ou atualizado. Mapeamento e validação: docs/integracao_mega.md.
 
 Regras da busca (24/11/2026, depois de comparar com a planilha de OPs do sistema antigo):
 - Só OPs da filial MEGA_FILIAL abertas desde MEGA_OPS_DESDE, de item de chaveta: item já cadastrado aqui ou
@@ -195,6 +196,38 @@ SELECT ip.PED_IN_CODIGO AS PEDIDO, ip.PRO_IN_CODIGO AS ITEM, ip.SER_ST_CODIGO AS
    AND n.NOT_IN_CODIGO = l.NF_NOT_IN_CODIGO AND n.NOT_DT_CANCELAMENTO IS NULL
  WHERE {_em('ip.PED_IN_CODIGO', pedidos)}
    AND {_em('ip.PRO_IN_CODIGO', itens)}"""
+
+
+def consulta_produtos(codigos: list[int]) -> str:
+    """SELECT do código e da descrição no cadastro de produtos (desenhos por item). Códigos entram como inteiros
+    conferidos."""
+    e = _esquema()
+    return f"SELECT PRO_IN_CODIGO AS ITEM, PRO_ST_DESCRICAO AS DESCRICAO FROM {e}.EST_PRODUTOS WHERE {_em('PRO_IN_CODIGO', codigos)}"
+
+
+def ler_produtos(codigos) -> dict[str, str]:
+    """{código: descrição} do cadastro de produtos do Mega. Código que não existe lá fica de fora; o que não for
+    número nem é consultado. Mega desligado: MegaIndisponivel (quem chama decide o que fazer)."""
+    pronto, motivo = situacao()
+    if not pronto:
+        raise MegaIndisponivel(motivo)
+    numeros = _inteiros(codigos)
+    if not numeros:
+        return {}
+    with conectar() as conexao, conexao.cursor() as cursor:
+        conexao.call_timeout = 60 * 1000  # ms
+        cursor.execute("SET TRANSACTION READ ONLY")
+        cursor.execute(consulta_produtos(numeros))
+        linhas = _dicionarios(cursor)
+    saida: dict[str, str] = {}
+    for linha in linhas:
+        saida.setdefault(_texto(linha.get("ITEM")), _texto(linha.get("DESCRICAO")))
+    return saida
+
+
+def mensagem_publica(erro: Exception) -> str:
+    """Erro do Mega para mostrar na tela (sem DSN, usuário ou senha)."""
+    return _mensagem_publica(erro)
 
 
 def _dicionarios(cursor) -> list[dict]:

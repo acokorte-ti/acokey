@@ -8,7 +8,7 @@ import { useAvisos } from '../../lib/avisos';
 import { contemTermos, inteiro } from '../../lib/formato';
 import { enterVaiParaProximo } from '../../lib/teclado';
 import { useAtrasado, useCarga } from '../../lib/useCarga';
-import { decimalDe, inteiroDe, NotaNatureza, pesoBr, QuadroEspecificacao, textoDoPeso } from './comum';
+import { decimalDe, inteiroDe, NotaNatureza, pesoBr, QuadroEspecificacao, textoDoPeso, textoDoValor } from './comum';
 import { SlotsFotos } from './SlotsFotos';
 import type {
   EnvioDetalhe,
@@ -22,7 +22,7 @@ import type {
   TipoServico,
 } from './tipos';
 
-const VAZIO: QuantidadesLote = { qt_cp_tracao: '', qt_cp_impacto: '', qt_liberar: '', volumes: '', peso_liq: '', peso_bruto: '' };
+const VAZIO: QuantidadesLote = { qt_cp_tracao: '', qt_cp_impacto: '', qt_liberar: '', volumes: '', peso_liq: '', peso_bruto: '', valor: '' };
 const TRACAO = new Set(['Ensaio de tração', 'Ensaio de tração + Charpy']);
 
 /** Prestadores que atendem o serviço (sem nenhum cadastrado para ele, todos, como no antigo). */
@@ -51,7 +51,31 @@ function quantidadesDoItem(item: EnvioDetalhe['itens'][number]): QuantidadesLote
     volumes: item.volumes ? String(item.volumes) : '',
     peso_liq: textoDoPeso(item.peso_liq),
     peso_bruto: textoDoPeso(item.peso_bruto),
+    valor: textoDoValor(item.valor),
   };
+}
+
+/** Quantidades de um lote recém-marcado: a qtd liberada começa com o lote todo. */
+function inicioDoLote(lote: LoteDisponivel): QuantidadesLote {
+  return { ...VAZIO, qt_liberar: String(lote.qtd || '') };
+}
+
+/** Peso bruto = peso líq. (de uma peça) × qtd liberada (vazia = o lote todo). */
+function pesoBruto(q: QuantidadesLote, lote: LoteDisponivel): string {
+  const liq = decimalDe(q.peso_liq);
+  const qtd = q.qt_liberar.trim() === '' ? lote.qtd : inteiroDe(q.qt_liberar);
+  return liq && qtd ? textoDoPeso(Math.round(liq * qtd * 1000) / 1000) : '';
+}
+
+/** Revestimento: peso líq. e valor de uma peça vêm do cadastro de desenhos e o peso bruto é calculado.
+ * Só preenche o que está vazio: o que já foi digitado fica. */
+function comCadastro(q: QuantidadesLote, lote: LoteDisponivel, tipo: TipoServico | undefined): QuantidadesLote {
+  if (!tipo?.preenche_pelo_cadastro) return q;
+  const novo = { ...q };
+  if (!novo.peso_liq.trim() && lote.peso_item) novo.peso_liq = textoDoPeso(lote.peso_item);
+  if (!novo.valor.trim() && lote.valor_item) novo.valor = textoDoValor(lote.valor_item);
+  if (!novo.peso_bruto.trim()) novo.peso_bruto = pesoBruto(novo, lote);
+  return novo;
 }
 
 export function FormularioEnvio() {
@@ -130,9 +154,9 @@ export function FormularioEnvio() {
     const pedido = lotes.dados.lotes.find((l) => String(l.id) === parametros.get('lote'));
     if (pedido) {
       setMarcados(new Set([pedido.id]));
-      setQuantidades((q) => ({ ...q, [pedido.id]: { ...VAZIO, qt_liberar: String(pedido.qtd || '') } }));
+      setQuantidades((q) => ({ ...q, [pedido.id]: comCadastro(inicioDoLote(pedido), pedido, tipoAtual) }));
     }
-  }, [lotes.dados, lotes.carregando, tipo, editando, parametros]);
+  }, [lotes.dados, lotes.carregando, tipo, tipoAtual, editando, parametros]);
 
   const selecionados = useMemo(() => listaLotes.filter((l) => marcados.has(l.id)), [listaLotes, marcados]);
   const visiveis = useMemo(
@@ -161,7 +185,16 @@ export function FormularioEnvio() {
 
   function trocarTipo(novo: string) {
     setTipo(novo);
-    if (opcoes.dados) setPrestador(prestadorPadrao(opcoes.dados.tipos.find((t) => t.valor === novo), opcoes.dados));
+    const tipoNovo = opcoes.dados?.tipos.find((t) => t.valor === novo);
+    if (opcoes.dados) setPrestador(prestadorPadrao(tipoNovo, opcoes.dados));
+    // Trocou para revestimento com lotes já marcados: completa peso e valor pelo cadastro de desenhos
+    if (tipoNovo?.preenche_pelo_cadastro && selecionados.length) {
+      setQuantidades((q) => {
+        const novas = { ...q };
+        for (const lote of selecionados) novas[lote.id] = comCadastro(q[lote.id] ?? inicioDoLote(lote), lote, tipoNovo);
+        return novas;
+      });
+    }
   }
 
   function marcar(lote: LoteDisponivel, marcado: boolean) {
@@ -171,12 +204,18 @@ export function FormularioEnvio() {
       else novo.delete(lote.id);
       return novo;
     });
-    // Os valores digitados ficam guardados se o lote for desmarcado e marcado de novo; a qtd liberada começa com o lote todo
-    if (marcado && !quantidades[lote.id]) setQuantidades((q) => ({ ...q, [lote.id]: { ...VAZIO, qt_liberar: String(lote.qtd || '') } }));
+    // Os valores digitados ficam guardados se o lote for desmarcado e marcado de novo; no revestimento, o que estiver vazio
+    // vem do cadastro de desenhos
+    if (marcado) setQuantidades((q) => ({ ...q, [lote.id]: comCadastro(q[lote.id] ?? inicioDoLote(lote), lote, tipoAtual) }));
   }
 
-  function mudarQuantidade(loteId: number, campo: keyof QuantidadesLote, valor: string) {
-    setQuantidades((q) => ({ ...q, [loteId]: { ...(q[loteId] ?? VAZIO), [campo]: valor } }));
+  function mudarQuantidade(lote: LoteDisponivel, campo: keyof QuantidadesLote, valor: string) {
+    setQuantidades((q) => {
+      const novo = { ...(q[lote.id] ?? VAZIO), [campo]: valor };
+      // Revestimento: mudou a qtd liberada ou o peso líq., o peso bruto é recalculado (e pode ser alterado depois)
+      if (tipoAtual?.preenche_pelo_cadastro && (campo === 'qt_liberar' || campo === 'peso_liq')) novo.peso_bruto = pesoBruto(novo, lote);
+      return { ...q, [lote.id]: novo };
+    });
   }
 
   const pecas = tipoAtual?.modo_pecas ?? false;
@@ -219,6 +258,7 @@ export function FormularioEnvio() {
           volumes: pecas ? inteiroDe(q.volumes) : 0,
           peso_liq: pecas ? q.peso_liq.trim() : '',
           peso_bruto: pecas ? q.peso_bruto.trim() : '',
+          valor: pecas ? q.valor.trim() : '',
         };
       }),
     };
@@ -416,9 +456,15 @@ export function FormularioEnvio() {
           <h2 id="env-por-op">{pecas ? 'Peças por OP (dados de transporte)' : 'Corpos de prova por OP'}</h2>
           <p className="dica">
             {pecas
-              ? 'Para cada OP marcada, informe a qtd liberada, os volumes e os pesos. O total é calculado para fins de transporte.'
+              ? 'Para cada OP marcada, informe a qtd liberada, os volumes, os pesos e o valor de uma peça (sai no PDF do envio). O total é calculado para fins de transporte.'
               : 'Para cada OP marcada, informe quantos CPs estão sendo enviados por ensaio. O total é calculado automaticamente.'}
           </p>
+          {tipoAtual?.preenche_pelo_cadastro && (
+            <p className="dica">
+              Neste serviço, o peso líquido (de uma peça) e o valor vêm do cadastro de desenhos (Cadastros › Especificações) e o peso
+              bruto é calculado: peso líquido × qtd liberada. Todos os campos podem ser alterados.
+            </p>
+          )}
           {selecionados.length === 0 ? (
             <p className="env-spec-aviso">Marque lotes para ver a distribuição por OP.</p>
           ) : (
@@ -435,6 +481,7 @@ export function FormularioEnvio() {
                         <th scope="col" className="num">Volumes</th>
                         <th scope="col" className="num">Peso líq. (kg)</th>
                         <th scope="col" className="num">Peso bruto (kg)</th>
+                        <th scope="col" className="num">Valor unit. (R$)</th>
                       </>
                     ) : (
                       <>
@@ -456,7 +503,7 @@ export function FormularioEnvio() {
                           aria-label={`${rotulo} da OP ${lote.op}`}
                           value={q[nome]}
                           placeholder="0"
-                          onChange={(e) => mudarQuantidade(lote.id, nome, decimal ? e.target.value.replace(/[^\d.,]/g, '') : e.target.value.replace(/\D/g, ''))}
+                          onChange={(e) => mudarQuantidade(lote, nome, decimal ? e.target.value.replace(/[^\d.,]/g, '') : e.target.value.replace(/\D/g, ''))}
                         />
                       </td>
                     );
@@ -472,6 +519,7 @@ export function FormularioEnvio() {
                             {campo('volumes', 'Volumes')}
                             {campo('peso_liq', 'Peso líquido', true)}
                             {campo('peso_bruto', 'Peso bruto', true)}
+                            {campo('valor', 'Valor de uma peça', true)}
                           </>
                         ) : (
                           <>
@@ -494,6 +542,7 @@ export function FormularioEnvio() {
                         <td className="num">{inteiro(totais.volumes)}</td>
                         <td className="num">{pesoBr(totais.liq)}</td>
                         <td className="num">{pesoBr(totais.bruto)}</td>
+                        <td />
                       </>
                     ) : (
                       <>

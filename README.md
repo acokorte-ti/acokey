@@ -15,10 +15,10 @@ nomes do cliente e de funcionários). Ver `.gitignore` e o aviso no topo do `CLA
 |---|---|---|
 | 1. Base | Login, sessões, CSRF, usuários e permissões, auditoria, modelo de dados completo, carga do sistema antigo | **pronta** |
 | 2. Lote e etapas | Novo/editar/cancelar lote, formulários de cada etapa (verde/vermelho ao vivo pela especificação), aprovação por documento, anexos e fotos, avanço, importação em massa, PDF do registro, NC automática | **pronta** |
-| 3. Qualidade | Não conformidades (4 disposições, correção de dureza), especificações, verificação dimensional RIP-33A | **pronta** |
+| 3. Qualidade | Não conformidades (4 disposições, correção de dureza), especificações, cadastro de desenhos (descrição do Mega, PDF, peso e valor por peça), verificação dimensional RIP-33A | **pronta** |
 | 4. Relatórios e databook | Dureza RIP-35, Tratamento Térmico (por carga), Visual, databook (capa, índice, anexos), conferência, controle "Enviado-DB" | **pronta** |
 | 5. Demais módulos | Matéria-prima (carimbo e propagação), cadastros, ordens de produção (importação da planilha), parâmetros, assinaturas, cargas de TT, envios a prestador (PDF e modelo do laboratório), ordem de faturamento, início, painel com alertas, dashboard, Gantt, KPIs, indicadores, busca (Ctrl+K), exportações Excel | **pronta** |
-| 6. Mega | Busca das OPs (com pedido, PO e notas de saída) e das entradas de peças fundidas no ERP | **pronta** (ligada na produção) |
+| 6. Mega | Busca das OPs (com pedido, PO e notas de saída), das entradas de peças fundidas e da descrição do item no cadastro de desenhos | **pronta** (ligada na produção) |
 | 7. Visita guiada e manual | Tutorial por tela (o antigo tinha 25) e manual do usuário | a fazer |
 | 8. Virada | Homologação no system-lab, carga final dos dados reais, desligamento do notebook | a fazer |
 

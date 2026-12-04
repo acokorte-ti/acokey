@@ -21,12 +21,42 @@ export interface EspecificacaoTipo {
 
 export type CampoEspecificacao = Exclude<keyof EspecificacaoTipo, 'tipo' | 'cadastrada'>;
 
+/** Desenho cadastrado do item (backend/app/api_desenhos.py). */
 export interface Desenho {
   coditem: string;
+  /** Descrição do cadastro de produtos do Mega (ou digitada / do nome do arquivo antigo, ver origem_descricao). */
   descricao: string;
-  /** PIN, BOX, ARK ou "" (detectado pelo nome do desenho). */
+  origem_descricao: 'mega' | 'manual' | 'pasta';
+  descricao_lida_em: string | null;
+  /** Código do desenho com a revisão, como digitado ("ABC-DE-PIN-18-22 REV 0"): vai na capa do databook. */
+  codigo_desenho: string;
+  /** PIN, BOX, ARK ou "" (detectado pela descrição ou pelo código do desenho). */
   classificacao: TipoLote | '';
+  tem_pdf: boolean;
+  nome_arquivo: string;
+  /** Por peça, com ponto ("0.235"); vazio = não cadastrado. */
+  peso: string;
+  valor: string;
   n_cotas: number;
+  alterado_em: string | null;
+  alterado_por: string;
+}
+
+/** GET /desenhos/mega/{coditem}: a descrição do item no Mega (ou por que não deu para ler). */
+export interface ConsultaMega {
+  coditem: string;
+  ja_cadastrado: boolean;
+  mega: boolean;
+  motivo: string;
+  encontrado: boolean;
+  descricao: string;
+  sugestao_codigo: string;
+}
+
+/** POST/PUT /desenhos... */
+export interface RespostaDesenho {
+  mensagem: string;
+  desenho: Desenho;
 }
 
 export interface ItemComCotas {
@@ -39,6 +69,9 @@ export interface ItemComCotas {
 export interface TelaEspecificacoes {
   tipos: EspecificacaoTipo[];
   desenhos: Desenho[];
+  /** PDFs da pasta do sistema antigo que ainda não estão no cadastro. */
+  desenhos_da_pasta: number;
+  mega: { pronto: boolean; motivo: string };
   itens: ItemComCotas[];
   pode_editar: boolean;
 }

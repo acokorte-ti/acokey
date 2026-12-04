@@ -85,7 +85,7 @@ function DadosDoLote({ dados }: { dados: LoteDetalheCompleto }) {
           <dt>Item (CODITEM)</dt>
           <dd className="mono">
             {textoOuTraco(lote.coditem)}
-            {dados.desenho && (
+            {dados.desenho?.tem_pdf && (
               <>
                 {' · '}
                 <a href={enderecoApi(`/recursos/desenhos/${encodeURIComponent(dados.desenho.coditem)}`)} target="_blank" rel="noopener">

@@ -27,8 +27,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import desenhos as cadastro_desenhos
 from app import fluxo, parametros
-from app.api_recursos import listar_desenhos
 from app.arquivos import DOCUMENTOS, caminho_seguro, em_ordem_do_databook, nome_seguro, resposta_arquivo
 from app.conferencia_databook import conferir_databook
 from app.config import FUSO, agora_local, config
@@ -244,12 +244,13 @@ def _produto_sem_instr(descricao: str) -> str:
     return descricao[achado.end():].strip() if achado else descricao.strip()
 
 
-def sugerir_produto_nome(lote: Lote) -> str:
-    """Palpite de nome do produto para ARK, pelo desenho do item: 'ANTI-ROTATIONAL KEY 18-24"'. PIN/BOX: vazio."""
+def sugerir_produto_nome(db: Session, lote: Lote) -> str:
+    """Palpite de nome do produto para ARK, pela descrição do item no cadastro de desenhos: 'ANTI-ROTATIONAL KEY
+    18-24"'. PIN/BOX: vazio."""
     if lote.tipo != "ARK":
         return ""
-    desenho = next((d for d in listar_desenhos() if d["coditem"] == lote.coditem), None) if lote.coditem else None
-    achado = re.search(r"ARK\s*([\w/\-]+)", (desenho or {}).get("descricao", ""), re.IGNORECASE)
+    desenho = cadastro_desenhos.do_item(db, lote.coditem)
+    achado = re.search(r"ARK\s*([\w/\-]+)", desenho.descricao if desenho else "", re.IGNORECASE)
     if achado:
         medida = achado.group(1).replace("18-24", '18-24"').replace("32NF36", '32NF-36"')
         return f"ANTI-ROTATIONAL KEY {medida}"
@@ -266,7 +267,7 @@ def dados_capa(db: Session, lote: Lote) -> dict:
     )
     # Na capa vai o número do desenho (curto, cabe na linha); a descrição da OP e o nome do ARK ficam como opção.
     sugestoes = [s for s in (desenho_para_capa(db, lote), _produto_sem_instr(op.descricao if op else ""),
-                             sugerir_produto_nome(lote)) if s]  # fmt: skip
+                             sugerir_produto_nome(db, lote)) if s]  # fmt: skip
     return {
         "empresa": parametros.ler(db, "empresa_razao_social"),
         "cliente": cliente,

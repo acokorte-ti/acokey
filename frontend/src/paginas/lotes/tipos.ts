@@ -56,7 +56,8 @@ export interface LoteDetalheCompleto extends Omit<LoteDetalhe, 'etapas'> {
   databook_enviado: boolean;
   materia_prima: MateriaPrimaDoLote | null;
   carga_tt: CargaTTDoLote | null;
-  desenho: { coditem: string; descricao: string } | null;
+  /** Desenho do item no cadastro (Cadastros › Especificações); tem_pdf = há PDF para abrir. */
+  desenho: { coditem: string; descricao: string; tem_pdf: boolean } | null;
   /** Arquivos importados sem prefixo do checklist: registro interno, fora do databook. */
   avulsos: AnexoEtapa[];
   importacao: { indice: string; checklist: LinhaChecklist[] };
@@ -180,7 +181,8 @@ export interface PaginaEtapaDados {
   fotos_registro: AnexoEtapa[];
   espec: Especificacao | null;
   cotas: CotaCadastrada[];
-  desenho: { coditem: string; descricao: string } | null;
+  /** Desenho do item no cadastro (Cadastros › Especificações); tem_pdf = há PDF para abrir. */
+  desenho: { coditem: string; descricao: string; tem_pdf: boolean } | null;
   prestadores: { codigo: string; razao_social: string; tipo_servico: string }[];
   fornecedores_mp: { codigo: string; razao_social: string; materiais: string }[];
   rotulo_prestador: string;

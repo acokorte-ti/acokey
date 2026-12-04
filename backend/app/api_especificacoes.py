@@ -16,9 +16,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api_recursos import listar_desenhos
+from app import desenhos as cadastro_desenhos
+from app import mega
 from app.db import get_db
-from app.models import TIPOS_LOTE, EspecificacaoCota, EspecificacaoTipo
+from app.models import TIPOS_LOTE, Desenho, EspecificacaoCota, EspecificacaoTipo
 from app.ordens_producao import classificar
 from app.seguranca import Contexto, auditar, diferencas, exigir, limpar_texto
 
@@ -82,6 +83,17 @@ def _classificar(descricao: str) -> str:
     return classificar(descricao) or ""
 
 
+def desenho_para_tela(d: Desenho, n_cotas: int = 0) -> dict:
+    return {
+        "coditem": d.coditem, "descricao": d.descricao, "origem_descricao": d.origem_descricao,
+        "descricao_lida_em": d.descricao_lida_em, "codigo_desenho": d.codigo_desenho,
+        "classificacao": _classificar(d.descricao) or _classificar(d.codigo_desenho),
+        "tem_pdf": bool(d.arquivo), "nome_arquivo": d.nome_arquivo,
+        "peso": cadastro_desenhos.texto_numero(d.peso), "valor": cadastro_desenhos.texto_numero(d.valor),
+        "n_cotas": n_cotas, "alterado_em": d.alterado_em, "alterado_por": d.alterado_por,
+    }  # fmt: skip
+
+
 def _cota_para_tela(c: EspecificacaoCota) -> dict:
     return {"id": c.id, "descricao": c.descricao, "nominal": c.nominal, "tol_min": c.tol_min, "tol_max": c.tol_max}
 
@@ -96,16 +108,16 @@ def ver(ctx: Contexto = Depends(VER), db: Session = Depends(get_db)) -> dict:
     contagem = dict(
         db.execute(select(EspecificacaoCota.coditem, func.count()).group_by(EspecificacaoCota.coditem)).all()
     )
-    desenhos = [
-        {"coditem": d["coditem"], "descricao": d["descricao"], "classificacao": _classificar(d["descricao"]),
-         "n_cotas": contagem.get(d["coditem"], 0)}
-        for d in listar_desenhos()
-    ]  # fmt: skip
+    desenhos = [desenho_para_tela(d, contagem.get(d.coditem, 0)) for d in cadastro_desenhos.todos(db)]
     descricao = {d["coditem"]: d["descricao"] for d in desenhos}
     itens = [{"coditem": c, "n_cotas": n, "descricao": descricao.get(c, "")} for c, n in sorted(contagem.items()) if n]
+    mega_pronto, mega_motivo = mega.situacao()
     return {
         "tipos": [_tipo_para_tela(specs.get(t), t) for t in TIPOS_LOTE],
         "desenhos": desenhos,
+        # PDFs da pasta do sistema antigo que ainda não estão no cadastro (botão "Trazer para o cadastro")
+        "desenhos_da_pasta": len(cadastro_desenhos.pendentes_da_pasta(db)),
+        "mega": {"pronto": mega_pronto, "motivo": mega_motivo},
         "itens": itens,
         "pode_editar": ctx.tem_modulo("cadastros"),
     }
@@ -114,10 +126,10 @@ def ver(ctx: Contexto = Depends(VER), db: Session = Depends(get_db)) -> dict:
 @rota.get("/especificacoes/cotas/{coditem}")
 def ver_cotas(coditem: str, _: Contexto = Depends(VER), db: Session = Depends(get_db)) -> dict:
     coditem = coditem.strip()
-    desenho = next((d for d in listar_desenhos() if d["coditem"] == coditem), None)
+    desenho = cadastro_desenhos.do_item(db, coditem)
     return {
         "coditem": coditem,
-        "desenho": {"descricao": desenho["descricao"], "classificacao": _classificar(desenho["descricao"])} if desenho else None,
+        "desenho": {"descricao": desenho.descricao, "classificacao": _classificar(desenho.descricao)} if desenho else None,
         "cotas": [_cota_para_tela(c) for c in _cotas(db, coditem)],
     }
 

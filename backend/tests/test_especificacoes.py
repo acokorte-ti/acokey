@@ -96,11 +96,15 @@ def test_cotas_validam_entrada(cliente, admin):
     assert r.status_code == 422 and "linha 1" in r.json()["detail"]
 
 
-def test_desenhos_da_pasta_aparecem_com_a_classificacao(cliente, admin, pasta_arquivos):
+def test_desenhos_da_pasta_entram_pelo_botao_e_aparecem_com_a_classificacao(cliente, admin, pasta_arquivos):
     pasta = pasta_arquivos / "recursos" / "desenhos"
     pasta.mkdir(parents=True)
     (pasta / "ORIGEM - 90001 CHAVETA PIN EXEMPLO.pdf").write_bytes(b"%PDF-1.4 x")
     (pasta / "ORIGEM - 90002 CHAVETA ARK EXEMPLO.pdf").write_bytes(b"%PDF-1.4 x")
+    tela = cliente.get("/api/especificacoes").json()
+    assert tela["desenhos"] == [] and tela["desenhos_da_pasta"] == 2  # a pasta não é mais lida direto
+    r = cliente.post("/api/desenhos/importar-pasta", headers={"X-CSRF-Token": admin})
+    assert r.status_code == 200 and r.json()["importados"] == 2, r.text
     desenhos = cliente.get("/api/especificacoes").json()["desenhos"]
     assert [(d["coditem"], d["classificacao"], d["n_cotas"]) for d in desenhos] == [("90001", "PIN", 0), ("90002", "ARK", 0)]
     assert cliente.get("/api/especificacoes/cotas/90002").json()["desenho"]["classificacao"] == "ARK"

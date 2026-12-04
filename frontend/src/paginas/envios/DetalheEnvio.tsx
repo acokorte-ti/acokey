@@ -8,7 +8,7 @@ import { api, enderecoApi, enviarArquivos, mensagemDeErro } from '../../lib/api'
 import { useAvisos } from '../../lib/avisos';
 import { dataCurta, dataHoraLocal, inteiro } from '../../lib/formato';
 import { useCarga } from '../../lib/useCarga';
-import { ModalMotivo, NotaNatureza, pesoBr, QuadroEspecificacao, SeloDias, SeloStatusEnvio } from './comum';
+import { ModalMotivo, moedaBr, NotaNatureza, pesoBr, QuadroEspecificacao, SeloDias, SeloStatusEnvio } from './comum';
 import { ModalModeloLaboratorio } from './ModeloLaboratorio';
 import { SlotsFotos } from './SlotsFotos';
 import type { EnvioDetalhe, FotoEnvio } from './tipos';
@@ -56,6 +56,7 @@ function TabelaQuantidades({ envio }: { envio: EnvioDetalhe }) {
                     <th scope="col" className="num">Volumes</th>
                     <th scope="col" className="num">Peso líq. (kg)</th>
                     <th scope="col" className="num">Peso bruto (kg)</th>
+                    <th scope="col" className="num">Valor unit.</th>
                   </>
                 ) : (
                   <>
@@ -78,6 +79,7 @@ function TabelaQuantidades({ envio }: { envio: EnvioDetalhe }) {
                       <td className="num">{inteiro(i.volumes)}</td>
                       <td className="num">{pesoBr(i.peso_liq)}</td>
                       <td className="num">{pesoBr(i.peso_bruto)}</td>
+                      <td className="num">{moedaBr(i.valor)}</td>
                     </>
                   ) : (
                     <>
@@ -99,6 +101,7 @@ function TabelaQuantidades({ envio }: { envio: EnvioDetalhe }) {
                     <td className="num">{inteiro(envio.totais.volumes)}</td>
                     <td className="num">{pesoBr(envio.totais.peso_liq)}</td>
                     <td className="num">{pesoBr(envio.totais.peso_bruto)}</td>
+                    <td />
                   </>
                 ) : (
                   <>

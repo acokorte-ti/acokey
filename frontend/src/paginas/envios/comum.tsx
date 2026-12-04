@@ -110,9 +110,21 @@ export function decimalDe(texto: string | number | null | undefined): number {
   return Number.isFinite(valor) && valor > 0 ? valor : 0;
 }
 
-/** 12.5 -> "12,50" */
+/** 12.5 -> "12,50"; com gramas (peso de uma peça do cadastro de desenhos), 3 casas: 0.235 -> "0,235". */
 export function pesoBr(valor: number): string {
-  return valor.toFixed(2).replace('.', ',');
+  const tres = valor.toFixed(3);
+  return (tres.endsWith('0') ? valor.toFixed(2) : tres).replace('.', ',');
+}
+
+/** 1234.5 -> "R$ 1.234,50"; zero ou vazio vira "—". */
+export function moedaBr(valor: number | null | undefined): string {
+  if (!valor) return '—';
+  return `R$ ${valor.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+/** Valor guardado (número) para o campo de texto: 0 vira vazio, 12.5 vira "12,50". */
+export function textoDoValor(valor: number | null | undefined): string {
+  return valor ? valor.toFixed(2).replace('.', ',') : '';
 }
 
 /** Valor guardado (número) para mostrar no campo de texto: 0 vira vazio, 12.5 vira "12,5". */

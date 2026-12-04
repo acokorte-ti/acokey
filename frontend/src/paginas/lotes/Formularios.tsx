@@ -680,7 +680,7 @@ function FormDim({ dados, campos, definir }: PropsForm) {
               ? `Item ${dados.lote.coditem} ainda sem cotas cadastradas. `
               : 'Lote sem código de item: cotas em branco. '}
           {pode.cadastros && <Link to="/especificacoes">{dados.cotas.length > 0 || !dados.lote.coditem ? 'Abrir especificações' : 'Cadastrar cotas deste item'}</Link>}
-          {dados.desenho && (
+          {dados.desenho?.tem_pdf && (
             <>
               {' · '}
               <a href={enderecoApi(`/recursos/desenhos/${encodeURIComponent(dados.desenho.coditem)}`)} target="_blank" rel="noopener">

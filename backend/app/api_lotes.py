@@ -17,7 +17,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app import ciclo_lote, fluxo
-from app.api_recursos import listar_desenhos
+from app import desenhos as cadastro_desenhos
 from app.arquivos import em_ordem_do_databook, resposta_arquivo
 from app.config import agora_local
 from app.db import get_db
@@ -203,7 +203,8 @@ def ver_lote(lote_id: int, _: Contexto = Depends(QUALQUER), db: Session = Depend
     ncs = db.scalars(select(NaoConformidade).where(NaoConformidade.lote_id == lote_id).order_by(NaoConformidade.id))
     indice_importacao, checklist = ciclo_lote.checklist_importacao(lote.tipo)
     visual = ultimos.get((lote_id, "visual", ""))
-    desenho = next((d for d in listar_desenhos() if d["coditem"] == lote.coditem), None) if lote.coditem else None
+    achado = cadastro_desenhos.do_item(db, lote.coditem)
+    desenho = {"coditem": achado.coditem, "descricao": achado.descricao, "tem_pdf": bool(achado.arquivo)} if achado else None
     return {
         "lote": _resumo(lote, estado, lote_id in com_nc),
         "etapas": etapas,
@@ -220,7 +221,7 @@ def ver_lote(lote_id: int, _: Contexto = Depends(QUALQUER), db: Session = Depend
         "databook_enviado": ciclo_lote.databook_enviado(db, lote),
         "materia_prima": ciclo_lote.mp_json(ciclo_lote.mp_do_lote(db, lote)),
         "carga_tt": ciclo_lote.carga_tt_ativa(db, lote_id),
-        "desenho": {"coditem": desenho["coditem"], "descricao": desenho["descricao"]} if desenho else None,
+        "desenho": desenho,
         "avulsos": anexos_por_etapa.get("outros", []),
         "importacao": {"indice": ciclo_lote.NOME_INDICE.get(indice_importacao, ""), "checklist": checklist},
         "laser_disponivel": bool(visual and visual.status == "aprovado"),

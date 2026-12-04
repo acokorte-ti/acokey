@@ -7,7 +7,7 @@ from datetime import date, datetime
 
 import pymupdf
 import pytest
-from conftest import lote_exemplo
+from conftest import desenho_exemplo, lote_exemplo
 from PIL import Image
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
@@ -179,8 +179,8 @@ def test_gera_databook_com_capa_indice_secoes_e_rodape(como, db, pasta_arquivos)
 
 
 def test_ark_sem_tracao_dureza_e_com_oxidacao_negra(como, db, pasta_arquivos):
-    (pasta_arquivos / "recursos/desenhos").mkdir(parents=True)
-    (pasta_arquivos / "recursos/desenhos/ORIGEM - 55555 ARK 18-24 EXEMPLO DES ABC-DE-ARK-99-99 REV 0.pdf").write_bytes(_pdf("DESENHO"))
+    # Sem código digitado no cadastro: o código do desenho é achado na descrição
+    desenho_exemplo(db, "55555", "ARK 18-24 EXEMPLO DES ABC-DE-ARK-99-99 REV 0")
     lote = lote_exemplo(db, numero="26-4-900003", op="900003", tipo="ARK", coditem="55555")
     _op(db, "900003", "ARK")
     _anexar(db, pasta_arquivos, lote, "receb_mp", "Certificado.pdf", _pdf("MP"))
@@ -499,25 +499,26 @@ def test_sem_modulo_qualidade_nao_acessa(como, db, metodo, caminho):
 
 
 def test_capa_sem_codigo_no_desenho_fica_com_a_descricao_da_op(como, db, pasta_arquivos):
-    """Desenho cujo nome não tem código reconhecível: a capa continua com a descrição do produto (sem o 'INSTR.')."""
-    (pasta_arquivos / "recursos/desenhos").mkdir(parents=True)
-    (pasta_arquivos / "recursos/desenhos/ORIGEM - 12345 DESENHO SEM CODIGO.pdf").write_bytes(_pdf("DESENHO"))
+    """Desenho sem código reconhecível: a capa continua com a descrição do produto (sem o 'INSTR.'). Com o código
+    digitado no cadastro de desenhos, a capa usa ele."""
+    desenho = desenho_exemplo(db, "12345", "DESENHO SEM CODIGO")
     lote = _lote_pin_completo(db, pasta_arquivos)
     qualidade, _ = como(modulos=["qualidade"])
     capa = qualidade.get(f"/api/databooks/lote/{lote.id}").json()["capa"]
     assert capa["produto"] == "PIN 18-24 EXEMPLO" and capa["produto_sugestoes"] == ["PIN 18-24 EXEMPLO"]
 
-    (pasta_arquivos / "recursos/desenhos/ORIGEM - 12345 DESENHO SEM CODIGO.pdf").rename(
-        pasta_arquivos / "recursos/desenhos/ORIGEM - 12345 CHAVETA PIN DES ABC-DE-XYZ-PIN-99-99 rev.2.pdf")
+    desenho.codigo_desenho = "ABC-DE-XYZ-PIN-99-99 rev.2"
+    db.commit()
     capa = qualidade.get(f"/api/databooks/lote/{lote.id}").json()["capa"]
     assert capa["produto"] == "ABC-DE-XYZ-PIN-99-99 Rev.2"
     assert capa["produto_sugestoes"] == ["ABC-DE-XYZ-PIN-99-99 Rev.2", "PIN 18-24 EXEMPLO"]
 
-    # código sem hífens no nome do arquivo: sai no padrão (o arquivo não muda)
-    (pasta_arquivos / "recursos/desenhos/ORIGEM - 12345 CHAVETA PIN DES ABC-DE-XYZ-PIN-99-99 rev.2.pdf").rename(
-        pasta_arquivos / "recursos/desenhos/ORIGEM - 12345 CHAVETA PIN DES ABCPIN1822 REV 1.pdf")
+    # código digitado sem hífens: sai no padrão (o cadastro não muda)
+    desenho.codigo_desenho = "ABCPIN1822 REV 1"
+    db.commit()
     assert qualidade.get(f"/api/databooks/lote/{lote.id}").json()["capa"]["produto"] == "ABC-PIN-18-22 Rev.1"
-    assert (pasta_arquivos / "recursos/desenhos/ORIGEM - 12345 CHAVETA PIN DES ABCPIN1822 REV 1.pdf").exists()
+    db.refresh(desenho)
+    assert desenho.codigo_desenho == "ABCPIN1822 REV 1"
 
 
 def test_so_o_administrador_escolhe_quem_elaborou(como, db, pasta_arquivos):

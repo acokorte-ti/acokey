@@ -59,3 +59,36 @@
 #cotas {
   scroll-margin-top: calc(var(--topo) + 12px);
 }
+
+/* Desenhos cadastrados: peso e valor por peça digitados na própria tabela */
+.esp-desenhos td {
+  vertical-align: middle;
+}
+
+.esp-num-desenho {
+  width: 110px;
+  min-height: 36px;
+  padding: 4px 8px;
+  font-family: var(--fonte-mono);
+  text-align: right;
+}
+
+.esp-origem {
+  display: block;
+}
+
+.esp-origem-alerta {
+  color: var(--alerta);
+}
+
+.esp-linha-mega {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.esp-linha-mega > input {
+  flex: 1 1 160px;
+}

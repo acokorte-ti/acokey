@@ -85,6 +85,18 @@ Conclusão: o Mega dá NF, data, fornecedor, peça/tipo e quantidade de cada ent
 existe no certificado. Ela viria sozinha se o recebimento lançasse a corrida como "lote do fornecedor" na entrada
 (decisão de processo, fora do sistema); aí bastaria liberar de novo `EST_LOTESMOVIMENTO` e `EST_MOVIMENTO`.
 
+## Cadastro de desenhos (descrição do item)
+
+Uso: Cadastros › Especificações, "Desenhos cadastrados" (`api_desenhos.py`, `mega.ler_produtos`). O item (CODITEM) é
+`EST_PRODUTOS.PRO_IN_CODIGO` e a descrição vem de `EST_PRODUTOS.PRO_ST_DESCRICAO`, lida na hora de cadastrar (ou no
+botão "Atualizar do Mega") e guardada na tabela `desenhos` com a data da leitura. Com o Mega fora do ar, a descrição é
+digitada e fica marcada como "digitada".
+
+Conferido em 03/12/2026 com os 8 PDFs da pasta `recursos/desenhos` do sistema antigo: os 8 itens existem no Mega, 6 com
+a mesma descrição do nome do arquivo e 2 com a descrição abreviada e **sem a revisão**. Por isso o código do desenho
+com a revisão (ex.: "ABC-DE-XYZ-PIN-99-99 REV 1") é um campo próprio do cadastro, digitado, e é ele que vai para o
+databook e os relatórios. Peso e valor por peça são digitados no cadastro.
+
 ## Permissões
 
 Bloco C de `scripts/mega/01_criar_usuario_leitura.sql`. Durante o mapeamento o usuário tem `SELECT ANY TABLE`

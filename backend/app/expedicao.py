@@ -24,6 +24,7 @@ _MATERIAL_ESPEC = {"ARK": "H11 Modified NADCA Grade E"}
 _PREFIXO_DESCRICAO = re.compile(r"INSTR\.?\s*CONTROLE\s*TRAVAMENTO\s*(?:DES\s+)?", re.IGNORECASE)
 _LOTE_COMPLETO = re.compile(r"^\d{2}-\d-\d+$")
 LIMITE_PESO = Decimal("9999999")  # a coluna é Numeric(10, 3)
+LIMITE_VALOR = Decimal("99999999")  # a coluna é Numeric(12, 2)
 
 
 def material(tipo: str | None) -> str:
@@ -137,15 +138,29 @@ def numero_br(valor) -> str:
     return texto.replace(".", ",")
 
 
+def _kg(numero: Decimal) -> str:
+    """2 casas; 3 quando o peso tem gramas (peso por peça do cadastro de desenhos): 1,50 / 0,235."""
+    texto = f"{numero:.3f}"
+    return (texto[:-1] if texto.endswith("0") else texto).replace(".", ",") + " kg"
+
+
 def peso(valor) -> str:
     """'1,50 kg'; zero ou vazio vira '—' (como no PDF do sistema antigo)."""
     numero = decimal(valor)
-    return f"{numero:.2f}".replace(".", ",") + " kg" if numero else "—"
+    return _kg(numero) if numero else "—"
 
 
 def peso_sempre(valor) -> str:
     """'0,00 kg' também quando é zero (linha de totais e tabela da OF)."""
-    return f"{decimal(valor):.2f}".replace(".", ",") + " kg"
+    return _kg(decimal(valor))
+
+
+def moeda(valor) -> str:
+    """'R$ 1.234,50'; zero ou vazio vira '—'."""
+    numero = decimal(valor)
+    if not numero:
+        return "—"
+    return "R$ " + f"{numero:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
 
 
 def ler_peso(valor, numero_lote: str) -> Decimal:
@@ -161,3 +176,22 @@ def ler_peso(valor, numero_lote: str) -> Decimal:
     if numero > LIMITE_PESO:
         raise HTTPException(422, f"Peso grande demais no lote {numero_lote}.")
     return numero.quantize(Decimal("0.001"))
+
+
+def ler_valor(valor, numero_lote: str) -> Decimal:
+    """Valor por peça (R$) digitado no envio ('12,50' ou '1.234,50'). Vazio vale zero; texto, negativo ou absurdo
+    é recusado."""
+    texto = re.sub(r"\s+", "", str(valor if valor is not None else "")).removeprefix("R$")
+    if not texto:
+        return Decimal("0")
+    if "," in texto:
+        texto = texto.replace(".", "").replace(",", ".")
+    try:
+        numero = Decimal(texto)
+    except InvalidOperation:
+        raise HTTPException(422, f"Valor inválido no lote {numero_lote}: use só números (ex.: 12,50).") from None
+    if not numero.is_finite() or numero < 0:
+        raise HTTPException(422, f"Valor inválido no lote {numero_lote}: use só números (ex.: 12,50).")
+    if numero > LIMITE_VALOR:
+        raise HTTPException(422, f"Valor grande demais no lote {numero_lote}.")
+    return numero.quantize(Decimal("0.01"))

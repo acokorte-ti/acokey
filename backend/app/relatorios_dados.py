@@ -16,8 +16,8 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import desenhos as cadastro_desenhos
 from app import fluxo, parametros
-from app.api_recursos import listar_desenhos
 from app.config import agora_local
 from app.estado import estado_lotes
 from app.historico import registrar_evento
@@ -177,11 +177,10 @@ _RE_DEPOIS_DE_DES = re.compile(r"\bDES\.?\s+(\S+(?:\s+REV\.?\s*\d+)?)", re.IGNOR
 _RE_CODIGO_DESENHO = re.compile(r"\b[A-Z0-9]+(?:-[A-Z0-9]+){3,}(?:\s+REV\.?\s*\d+)?", re.IGNORECASE)
 
 
-def descricao_do_desenho(lote: Lote) -> str:
-    """Nome do PDF do desenho cadastrado para o item do lote ('' se não houver)."""
-    coditem = (lote.coditem or "").strip()
-    achado = next((d for d in listar_desenhos() if d["coditem"] == coditem), None) if coditem else None
-    return achado["descricao"] if achado else ""
+def descricao_do_desenho(db: Session, lote: Lote) -> str:
+    """Descrição do item no cadastro de desenhos (a do Mega; '' se o item não tiver desenho cadastrado)."""
+    achado = cadastro_desenhos.do_item(db, lote.coditem)
+    return achado.descricao if achado else ""
 
 
 def codigo_do_desenho(descricao: str) -> str:
@@ -206,10 +205,14 @@ def padronizar_codigo_desenho(codigo: str, tipo: str) -> str:
 
 
 def _codigo_do_item(db: Session, lote: Lote) -> tuple[str, bool]:
-    """(código do desenho padronizado, se veio de um código reconhecido no nome do PDF ou dos parâmetros)."""
-    descricao = descricao_do_desenho(lote)
-    if not descricao:
+    """(código do desenho padronizado, se é um código reconhecido). Vem do código digitado no cadastro de desenhos;
+    sem ele, do que der para achar na descrição; item sem desenho cadastrado: o padrão dos parâmetros."""
+    desenho = cadastro_desenhos.do_item(db, lote.coditem)
+    if desenho is None or not (desenho.codigo_desenho.strip() or desenho.descricao.strip()):
         return ler_param(db, PARAM_DESENHO, lote.tipo), True
+    if desenho.codigo_desenho.strip():
+        return padronizar_codigo_desenho(codigo_do_desenho(desenho.codigo_desenho.strip()), lote.tipo), True
+    descricao = desenho.descricao.strip()
     codigo = codigo_do_desenho(descricao)
     if codigo == descricao:  # sem código reconhecível: o nome inteiro, como está
         return descricao, False
@@ -217,7 +220,7 @@ def _codigo_do_item(db: Session, lote: Lote) -> tuple[str, bool]:
 
 
 def desenho_do_item(db: Session, lote: Lote) -> str:
-    """Desenho / revisão: do PDF do desenho cadastrado para o item; sem desenho, o padrão dos parâmetros."""
+    """Desenho / revisão: do cadastro de desenhos do item; sem desenho, o padrão dos parâmetros."""
     return _codigo_do_item(db, lote)[0]
 
 
@@ -226,7 +229,7 @@ _RE_REVISAO_NO_FIM = re.compile(r"\s*\bREV\.?\s*(\d+)\s*$", re.IGNORECASE)
 
 def desenho_para_capa(db: Session, lote: Lote) -> str:
     """Desenho / revisão na capa do databook, no lugar da descrição longa do produto: 'ABC-DE-XYZ REV 0' ->
-    'ABC-DE-XYZ Rev.0' (só a revisão muda de forma). '' se o nome do PDF do desenho não tiver um código reconhecível
+    'ABC-DE-XYZ Rev.0' (só a revisão muda de forma). '' se o desenho do item não tiver um código reconhecível
     (aí a capa continua com a descrição do produto)."""
     codigo, reconhecido = _codigo_do_item(db, lote)
     if not codigo.strip() or not reconhecido:

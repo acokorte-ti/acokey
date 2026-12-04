@@ -22,7 +22,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import ciclo_lote, fluxo, formularios, parametros
-from app.api_recursos import listar_desenhos
+from app import desenhos as cadastro_desenhos
 from app.arquivos import (
     DOCUMENTOS,
     IMAGENS,
@@ -213,8 +213,8 @@ def ver_etapa(lote_id: int, chave: str, sub: str = "", ctx: Contexto = Depends(Q
         consulta = select(EspecificacaoCota).where(EspecificacaoCota.coditem == lote.coditem).order_by(EspecificacaoCota.id)
         cotas = [{"id": c.id, "descricao": c.descricao, "nominal": c.nominal, "tol_min": c.tol_min, "tol_max": c.tol_max}
                  for c in db.scalars(consulta)]  # fmt: skip
-    desenho = next(({"coditem": d["coditem"], "descricao": d["descricao"]} for d in listar_desenhos() if d["coditem"] == lote.coditem),
-                   None) if lote.coditem else None  # fmt: skip
+    achado = cadastro_desenhos.do_item(db, lote.coditem)
+    desenho = {"coditem": achado.coditem, "descricao": achado.descricao, "tem_pdf": bool(achado.arquivo)} if achado else None
 
     corridas_mp: list[dict] = []
     certificados_corrida = 0
