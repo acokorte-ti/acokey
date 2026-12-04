@@ -438,7 +438,7 @@ export function SecaoDesenhos({ tela, aoMudarLista, recarregar, abrirItem }: Pro
       </div>
       <p className="dica">
         A descrição vem do cadastro de produtos do Mega. Peso e valor são <strong>por peça</strong>: no envio para revestimento eles
-        preenchem o peso líquido e o valor, e o peso bruto é calculado: (peso líquido × qtd liberada) + 10%.
+        preenchem o envio: peso líquido = peso por peça × qtd liberada, peso bruto = peso líquido + 10%, e o valor vai por peça.
         {tela.pode_editar && ' Digite na tabela e tecle Enter ou clique em Salvar.'}
       </p>
       {tela.pode_editar && tela.desenhos_da_pasta > 0 && (

@@ -444,7 +444,7 @@ def test_revestimento_traz_peso_e_valor_do_cadastro_de_desenhos_e_o_pdf_mostra_o
     assert not tipos["Outro"] and not tipos["NDT - líquido penetrante"] and not tipos["Ensaio Charpy"]
 
     corpo = _corpo([lote.id], tipo="Revestimento fosfato", prestador="REVESTIDORA EXEMPLO")
-    item = {"lote_id": lote.id, "qt_liberar": 72, "volumes": 1, "peso_liq": "0,235", "peso_bruto": "16,92", "valor": "abc"}
+    item = {"lote_id": lote.id, "qt_liberar": 72, "volumes": 1, "peso_liq": "16,92", "peso_bruto": "18,612", "valor": "abc"}
     r = cliente.post("/api/envios", json=corpo | {"itens": [item]}, headers=_h(admin))
     assert r.status_code == 422 and "Valor inválido no lote" in r.json()["detail"]
     r = cliente.post("/api/envios", json=corpo | {"itens": [item | {"valor": "12,50"}]}, headers=_h(admin))
@@ -454,10 +454,10 @@ def test_revestimento_traz_peso_e_valor_do_cadastro_de_desenhos_e_o_pdf_mostra_o
     desenho.valor = Decimal("99")
     db.commit()
     d = cliente.get(f"/api/envios/{envio_id}").json()
-    assert d["itens"][0]["valor"] == 12.5 and d["itens"][0]["peso_liq"] == 0.235 and d["itens"][0]["peso_bruto"] == 16.92
+    assert d["itens"][0]["valor"] == 12.5 and d["itens"][0]["peso_liq"] == 16.92 and d["itens"][0]["peso_bruto"] == 18.612
 
     pdf = cliente.get(f"/api/envios/{envio_id}/pdf")
     with pymupdf.open(stream=pdf.content, filetype="pdf") as documento:
         texto = "\n".join(p.get_text() for p in documento)
-    for esperado in ("Valor unit.", "R$ 12,50", "0,235 kg", "16,92 kg"):
+    for esperado in ("Valor unit.", "R$ 12,50", "16,92 kg", "18,612 kg"):
         assert esperado in texto, esperado

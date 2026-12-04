@@ -60,24 +60,36 @@ function inicioDoLote(lote: LoteDisponivel): QuantidadesLote {
   return { ...VAZIO, qt_liberar: String(lote.qtd || '') };
 }
 
-/** Acréscimo sobre o peso das peças no peso bruto do revestimento (pedido de 04/12/2026). */
+/** Acréscimo sobre o peso líquido no peso bruto do revestimento (pedido de 04/12/2026). */
 const ACRESCIMO_BRUTO = 0.1;
 
-/** Peso bruto = (peso líq. de uma peça × qtd liberada) + 10%. Qtd liberada vazia = o lote todo. */
-function pesoBruto(q: QuantidadesLote, lote: LoteDisponivel): string {
-  const liq = decimalDe(q.peso_liq);
-  const qtd = q.qt_liberar.trim() === '' ? lote.qtd : inteiroDe(q.qt_liberar);
-  return liq && qtd ? textoDoPeso(Math.round(liq * qtd * (1 + ACRESCIMO_BRUTO) * 1000) / 1000) : '';
+/** Peso em kg com 3 casas, sem o erro da conta em ponto flutuante (0,235 × 72 = 16,92). */
+function kg(valor: number): string {
+  return textoDoPeso(Math.round(valor * 1000) / 1000);
 }
 
-/** Revestimento: peso líq. e valor de uma peça vêm do cadastro de desenhos e o peso bruto é calculado.
+/** Peso líquido do revestimento = peso de uma peça (cadastro de desenhos) × qtd liberada (vazia = o lote todo).
+ * null = o item não tem peso no cadastro: fica o que foi digitado. */
+function pesoLiquido(q: QuantidadesLote, lote: LoteDisponivel): string | null {
+  if (!lote.peso_item) return null;
+  const qtd = q.qt_liberar.trim() === '' ? lote.qtd : inteiroDe(q.qt_liberar);
+  return qtd ? kg(lote.peso_item * qtd) : '';
+}
+
+/** Peso bruto do revestimento = peso líquido + 10%. */
+function pesoBruto(q: QuantidadesLote): string {
+  const liq = decimalDe(q.peso_liq);
+  return liq ? kg(liq * (1 + ACRESCIMO_BRUTO)) : '';
+}
+
+/** Revestimento: peso líq. (peça × qtd) e valor de uma peça vêm do cadastro de desenhos e o peso bruto é calculado.
  * Só preenche o que está vazio: o que já foi digitado fica. */
 function comCadastro(q: QuantidadesLote, lote: LoteDisponivel, tipo: TipoServico | undefined): QuantidadesLote {
   if (!tipo?.preenche_pelo_cadastro) return q;
   const novo = { ...q };
-  if (!novo.peso_liq.trim() && lote.peso_item) novo.peso_liq = textoDoPeso(lote.peso_item);
+  if (!novo.peso_liq.trim()) novo.peso_liq = pesoLiquido(novo, lote) ?? '';
   if (!novo.valor.trim() && lote.valor_item) novo.valor = textoDoValor(lote.valor_item);
-  if (!novo.peso_bruto.trim()) novo.peso_bruto = pesoBruto(novo, lote);
+  if (!novo.peso_bruto.trim()) novo.peso_bruto = pesoBruto(novo);
   return novo;
 }
 
@@ -215,8 +227,13 @@ export function FormularioEnvio() {
   function mudarQuantidade(lote: LoteDisponivel, campo: keyof QuantidadesLote, valor: string) {
     setQuantidades((q) => {
       const novo = { ...(q[lote.id] ?? VAZIO), [campo]: valor };
-      // Revestimento: mudou a qtd liberada ou o peso líq., o peso bruto é recalculado (e pode ser alterado depois)
-      if (tipoAtual?.preenche_pelo_cadastro && (campo === 'qt_liberar' || campo === 'peso_liq')) novo.peso_bruto = pesoBruto(novo, lote);
+      // Revestimento: mudou a qtd liberada, o peso líq. é refeito pelo cadastro; mudou a qtd ou o peso líq., o bruto
+      // é recalculado (tudo pode ser alterado depois)
+      if (tipoAtual?.preenche_pelo_cadastro) {
+        const liq = campo === 'qt_liberar' ? pesoLiquido(novo, lote) : null;
+        if (liq !== null) novo.peso_liq = liq;
+        if (campo === 'qt_liberar' || campo === 'peso_liq') novo.peso_bruto = pesoBruto(novo);
+      }
       return { ...q, [lote.id]: novo };
     });
   }
@@ -464,8 +481,8 @@ export function FormularioEnvio() {
           </p>
           {tipoAtual?.preenche_pelo_cadastro && (
             <p className="dica">
-              Neste serviço, o peso líquido (de uma peça) e o valor vêm do cadastro de desenhos (Cadastros › Especificações) e o peso
-              bruto é calculado: (peso líquido × qtd liberada) + 10%. Todos os campos podem ser alterados.
+              Neste serviço, o peso e o valor de uma peça vêm do cadastro de desenhos (Cadastros › Especificações): o peso líquido é
+              o peso da peça × qtd liberada e o peso bruto é o peso líquido + 10%. Todos os campos podem ser alterados.
             </p>
           )}
           {selecionados.length === 0 ? (
