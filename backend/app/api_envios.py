@@ -27,6 +27,7 @@ from app.config import agora_local
 from app.db import get_db
 from app.estado import ultimos_registros
 from app.expedicao import (
+    REVESTIMENTOS,
     cadastro_ops,
     cliente_curto,
     decimal,
@@ -75,9 +76,6 @@ TIPOS_ENVIO = (
     "Outro",
 )
 ENSAIOS = frozenset({"Ensaio de tração", "Ensaio Charpy", "Ensaio de tração + Charpy"})
-# Peças que saem da fábrica para revestimento: peso líquido e valor vêm do cadastro de desenhos do item e o peso
-# bruto é o peso líquido x qtd liberada (tudo editável no envio; pedido da Qualidade, 03/12/2026)
-REVESTIMENTOS = frozenset({"Revestimento fosfato", "Revestimento oxidação negra"})
 COM_TRACAO = frozenset({"Ensaio de tração", "Ensaio de tração + Charpy"})
 COM_CHARPY = frozenset({"Ensaio Charpy", "Ensaio de tração + Charpy"})
 # Etapa do lote em que o retorno do prestador é lançado (para saber se o laudo já chegou)

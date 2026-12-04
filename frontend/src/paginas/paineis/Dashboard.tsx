@@ -72,6 +72,12 @@ const COLUNAS: Coluna<LoteDashboard>[] = [
   },
 ];
 
+/** "Revestimento oxidação negra" -> "Oxidação negra" (rótulo do filtro e da dica da bolha). */
+function nomeRevestimento(servico: string): string {
+  const nome = servico.replace(/^revestimento\s+/i, '');
+  return nome.charAt(0).toUpperCase() + nome.slice(1);
+}
+
 function tamanhoBolha(qtd: number, maior: number): number {
   return 34 + Math.floor((qtd / Math.max(maior, 1)) * 30);
 }
@@ -86,6 +92,7 @@ function Bolha({ lote, maior }: { lote: LoteDashboard; maior: number }) {
     `Etapa: ${lote.etapa}`,
     lote.situacao === 'andamento' ? `${dias} ${dias === 1 ? 'dia' : 'dias'} nesta etapa` : '',
     lote.nc ? 'Não conformidade aberta' : '',
+    lote.revestimentos.length ? `Revestimento: ${lote.revestimentos.map(nomeRevestimento).join(' e ')}` : '',
   ]
     .filter(Boolean)
     .join('\n');
@@ -99,11 +106,12 @@ function Bolha({ lote, maior }: { lote: LoteDashboard; maior: number }) {
     <Link
       to={`/lotes/${lote.id}`}
       className={classes}
-      style={{ width: tamanho, height: tamanho, fontSize: Math.floor(tamanho * 0.32) }}
+      style={{ width: tamanho, height: tamanho, fontSize: Math.floor(tamanho * 0.3) }}
       data-dica={dica}
       aria-label={dica.replace(/\n/g, '. ')}
     >
-      <b aria-hidden="true">{lote.op.length > 1 ? lote.op.slice(-2) : lote.op}</b>
+      {/* 3 últimos dígitos da OP: com 2, OPs diferentes repetiam o número */}
+      <b aria-hidden="true">{lote.op.slice(-3)}</b>
       <small aria-hidden="true">{lote.tipo}</small>
     </Link>
   );
@@ -169,7 +177,12 @@ export function Dashboard() {
   const [coditem, setCoditem] = useState('');
   const [descricao, setDescricao] = useState('');
   const [situacao, setSituacao] = useState<FiltroSituacao>('');
+  const [revestimento, setRevestimento] = useState('');
   const dados = carga.dados;
+  const opcoesRevestimento = useMemo(
+    () => [{ valor: '', rotulo: 'Todos' }, ...(dados?.revestimentos ?? []).map((s) => ({ valor: s, rotulo: nomeRevestimento(s) }))],
+    [dados],
+  );
 
   const filtrados = useMemo(
     () =>
@@ -179,9 +192,10 @@ export function Dashboard() {
           inclui(l.op, op) &&
           inclui(l.coditem, coditem) &&
           contemTermos(l.descricao, descricao) &&
-          (!situacao || l.situacao === situacao),
+          (!situacao || l.situacao === situacao) &&
+          (!revestimento || l.revestimentos.includes(revestimento)),
       ),
-    [dados, tipo, op, coditem, descricao, situacao],
+    [dados, tipo, op, coditem, descricao, situacao, revestimento],
   );
   const porSetor = useMemo(() => {
     const mapa = new Map<string, LoteDashboard[]>();
@@ -189,13 +203,14 @@ export function Dashboard() {
     return mapa;
   }, [filtrados]);
 
-  const temFiltro = tipo !== '' || op !== '' || coditem !== '' || descricao !== '' || situacao !== '';
+  const temFiltro = tipo !== '' || op !== '' || coditem !== '' || descricao !== '' || situacao !== '' || revestimento !== '';
   function limpar() {
     setTipo('');
     setOp('');
     setCoditem('');
     setDescricao('');
     setSituacao('');
+    setRevestimento('');
   }
   const pecasFiltradas = filtrados.reduce((s, l) => s + l.qtd, 0);
 
@@ -265,6 +280,12 @@ export function Dashboard() {
                   </option>
                 ))}
               </select>
+            </div>
+            <div className="campo">
+              <span className="rotulo" id="dash-rotulo-revestimento">
+                Revestimento
+              </span>
+              <Segmentos idRotulo="dash-rotulo-revestimento" opcoes={opcoesRevestimento} valor={revestimento} aoMudar={setRevestimento} />
             </div>
             {temFiltro && (
               <button type="button" className="botao-link" onClick={limpar}>

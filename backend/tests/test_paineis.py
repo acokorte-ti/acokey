@@ -16,6 +16,7 @@ from app.models import (
     CargaTT,
     DatabookEnviado,
     EnvioPrestador,
+    EnvioPrestadorLote,
     Equipamento,
     Lote,
     MateriaPrima,
@@ -257,6 +258,38 @@ def test_dashboard_agrupa_por_setor_e_mostra_kpis_so_para_quem_pode(cliente, adm
     assert usinagem.get("/api/dashboard").json()["kpis"] is None
     tt_usuario, _ = como(modulos=["producao_tt"])
     assert tt_usuario.get("/api/dashboard").json()["kpis"] is not None
+
+
+def test_dashboard_diz_o_revestimento_de_cada_lote_para_o_filtro(cliente, admin, db):
+    fosfato = _lote(db, "26-4-900001", "900001")
+    oxidacao = _lote(db, "26-4-900002", "900002", tipo="ARK")
+    nos_dois = _lote(db, "26-4-900003", "900003", tipo="BOX")
+    cancelado = _lote(db, "26-4-900004", "900004")
+    ensaio = _lote(db, "26-4-900005", "900005")
+
+    def enviar(numero: str, servico: str, lotes: list[Lote], status: str = "enviado") -> None:
+        envio = EnvioPrestador(numero=numero, prestador="REVESTIDORA EXEMPLO", tipo_servico=servico, status=status)
+        db.add(envio)
+        db.flush()
+        db.add_all(EnvioPrestadorLote(envio_id=envio.id, lote_id=lote.id) for lote in lotes)
+
+    enviar("EP-2026-901", "Revestimento fosfato", [fosfato, nos_dois])
+    enviar("EP-2026-902", "Revestimento fosfato", [fosfato], status="retornado")  # o mesmo serviço não repete
+    enviar("EP-2026-903", "Revestimento oxidação negra", [oxidacao, nos_dois], status="retornado")
+    enviar("EP-2026-904", "Revestimento oxidação negra", [cancelado], status="cancelado")  # cancelado não conta
+    enviar("EP-2026-905", "Ensaio de tração", [ensaio])  # só revestimento entra no filtro
+    db.commit()
+
+    dados = cliente.get("/api/dashboard").json()
+    assert dados["revestimentos"] == ["Revestimento fosfato", "Revestimento oxidação negra"]
+    servicos = {x["numero"]: x["revestimentos"] for x in dados["lotes"]}
+    assert servicos == {
+        "26-4-900001": ["Revestimento fosfato"],
+        "26-4-900002": ["Revestimento oxidação negra"],
+        "26-4-900003": ["Revestimento fosfato", "Revestimento oxidação negra"],
+        "26-4-900004": [],
+        "26-4-900005": [],
+    }
 
 
 # ---------------------------------------------------------------- Gantt

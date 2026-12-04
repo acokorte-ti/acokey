@@ -152,6 +152,8 @@ export interface LoteDashboard {
   dias: number | null;
   situacao: Situacao;
   nc: boolean;
+  /** Serviços de revestimento dos envios a prestador do lote (envio cancelado não conta). */
+  revestimentos: string[];
 }
 
 export interface RespostaDashboard {
@@ -162,6 +164,8 @@ export interface RespostaDashboard {
   tendencias: Tendencias;
   maior_qtd: number;
   ops: OpCadastro[];
+  /** Opções do filtro "Revestimento" (tipos de serviço do envio a prestador). */
+  revestimentos: string[];
   /** null para quem não vê os KPIs (só Qualidade ou Produção TT). */
   kpis: ResumoKpis | null;
 }

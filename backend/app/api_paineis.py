@@ -16,7 +16,8 @@ from sqlalchemy.orm import Session
 from app import alertas, exportacoes, fluxo, paineis, parametros
 from app.config import FUSO, agora_local
 from app.db import get_db
-from app.models import TIPOS_LOTE, Auditoria, DatabookEnviado, Lote, MateriaPrima
+from app.expedicao import REVESTIMENTOS
+from app.models import TIPOS_LOTE, Auditoria, DatabookEnviado, EnvioPrestador, EnvioPrestadorLote, Lote, MateriaPrima
 from app.seguranca import AUDITORIA, QUALIDADE, QUALQUER, Contexto, auditar, exigir
 
 rota = APIRouter()
@@ -127,7 +128,22 @@ def exportar_painel(_: Contexto = Depends(QUALQUER), db: Session = Depends(get_d
 # ---------------------------------------------------------------- dashboard
 
 
-def _lote_dashboard(r: paineis.Retrato, descricao: str) -> dict:
+def _revestimentos_por_lote(db: Session) -> dict[int, list[str]]:
+    """Serviços de revestimento de cada lote: os envios a prestador em que ele entrou (enviados ou retornados; envio
+    cancelado não conta). Alimenta o filtro "Revestimento" do dashboard."""
+    consulta = (
+        select(EnvioPrestadorLote.lote_id, EnvioPrestador.tipo_servico)
+        .join(EnvioPrestador, EnvioPrestador.id == EnvioPrestadorLote.envio_id)
+        .where(EnvioPrestador.status != "cancelado", EnvioPrestador.tipo_servico.in_(REVESTIMENTOS))
+        .distinct()
+    )
+    por_lote: dict[int, list[str]] = defaultdict(list)
+    for lote_id, servico in db.execute(consulta):
+        por_lote[lote_id].append(servico)
+    return {lote_id: sorted(servicos) for lote_id, servicos in por_lote.items()}
+
+
+def _lote_dashboard(r: paineis.Retrato, descricao: str, revestimentos: list[str]) -> dict:
     lote = r.lote
     return {
         "id": lote.id,
@@ -142,6 +158,7 @@ def _lote_dashboard(r: paineis.Retrato, descricao: str) -> dict:
         "dias": r.dias,
         "situacao": r.situacao,
         "nc": r.nc,
+        "revestimentos": revestimentos,
     }
 
 
@@ -178,9 +195,11 @@ def dashboard(ctx: Contexto = Depends(QUALQUER), db: Session = Depends(get_db)) 
         o = cadastro.get(op.strip())
         return paineis.descricao_curta(o.descricao) if o else ""
 
+    revestimentos = _revestimentos_por_lote(db)
     return {
         "setores": setores,
-        "lotes": [_lote_dashboard(r, descricao(r.lote.op)) for r in itens],
+        "lotes": [_lote_dashboard(r, descricao(r.lote.op), revestimentos.get(r.lote.id, [])) for r in itens],
+        "revestimentos": list(REVESTIMENTOS),
         "totais": paineis.totais(itens),
         "tendencias": paineis.tendencias(itens, datas_envio),
         "maior_qtd": max((r.lote.qtd or 0 for r in itens), default=1) or 1,
