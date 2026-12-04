@@ -128,23 +128,38 @@ def exportar_painel(_: Contexto = Depends(QUALQUER), db: Session = Depends(get_d
 # ---------------------------------------------------------------- dashboard
 
 
-def _revestimentos_por_lote(db: Session) -> dict[int, list[str]]:
-    """Serviços de revestimento de cada lote: os envios a prestador em que ele entrou (enviados ou retornados; envio
-    cancelado não conta). Alimenta o filtro "Revestimento" do dashboard."""
+NoRevestimento = tuple[str, date | None]  # serviço e data do envio
+
+
+def _revestimentos(db: Session) -> tuple[dict[int, list[str]], dict[int, NoRevestimento]]:
+    """Revestimento de cada lote pelos envios a prestador (envio cancelado não conta).
+
+    Devolve os serviços de cada lote, enviado ou retornado (filtro "Revestimento" do dashboard), e, de quem está no
+    revestimento agora (envio ainda não retornado), o serviço e a data do envio (cartão próprio no dashboard).
+    """
     consulta = (
-        select(EnvioPrestadorLote.lote_id, EnvioPrestador.tipo_servico)
+        select(EnvioPrestadorLote.lote_id, EnvioPrestador.tipo_servico, EnvioPrestador.status, EnvioPrestador.data_envio)
         .join(EnvioPrestador, EnvioPrestador.id == EnvioPrestadorLote.envio_id)
         .where(EnvioPrestador.status != "cancelado", EnvioPrestador.tipo_servico.in_(REVESTIMENTOS))
-        .distinct()
+        .order_by(EnvioPrestador.id)
     )
-    por_lote: dict[int, list[str]] = defaultdict(list)
-    for lote_id, servico in db.execute(consulta):
-        por_lote[lote_id].append(servico)
-    return {lote_id: sorted(servicos) for lote_id, servicos in por_lote.items()}
+    servicos: dict[int, set[str]] = defaultdict(set)
+    agora: dict[int, NoRevestimento] = {}
+    for lote_id, servico, status, data_envio in db.execute(consulta):
+        servicos[lote_id].add(servico)
+        if status == "enviado":
+            agora.setdefault(lote_id, (servico, data_envio))
+    return {lote_id: sorted(s) for lote_id, s in servicos.items()}, agora
 
 
-def _lote_dashboard(r: paineis.Retrato, descricao: str, revestimentos: list[str]) -> dict:
+def _lote_dashboard(r: paineis.Retrato, descricao: str, revestimentos: list[str], fora: NoRevestimento | None, hoje: date) -> dict:
     lote = r.lote
+    # No revestimento agora: o lote em andamento sai do cartão da etapa e vai para o cartão do serviço, contando os
+    # dias desde o envio (sem data de envio, sem contagem). Concluído e Enviado-DB ficam onde estão.
+    fora = fora if r.situacao == "andamento" else None
+    dias = r.dias
+    if fora:
+        dias = max((hoje - fora[1]).days, 0) if fora[1] else None
     return {
         "id": lote.id,
         "numero": lote.numero,
@@ -153,12 +168,13 @@ def _lote_dashboard(r: paineis.Retrato, descricao: str, revestimentos: list[str]
         "qtd": lote.qtd or 0,
         "coditem": lote.coditem,
         "descricao": descricao,
-        "setor": r.setor,
+        "setor": fora[0] if fora else r.setor,
         "etapa": r.etapa_curto,
-        "dias": r.dias,
+        "dias": dias,
         "situacao": r.situacao,
         "nc": r.nc,
         "revestimentos": revestimentos,
+        "no_revestimento": fora is not None,
     }
 
 
@@ -185,20 +201,30 @@ def dashboard(ctx: Contexto = Depends(QUALQUER), db: Session = Depends(get_db)) 
     itens = paineis.retratos(db)
     cadastro = paineis.cadastro_ops(db)
     datas_envio = _datas_envio(db)
-    # Setores na ordem do processo; "Concluído" e "Enviado-DB" por último
-    presentes = {r.setor for r in itens}
-    setores = sorted(
-        (s for s in presentes if s not in (paineis.CONCLUIDO, paineis.ENVIADO_DB)), key=lambda s: (paineis.ORDEM_SETOR.get(s, 99), s)
-    ) + [s for s in (paineis.CONCLUIDO, paineis.ENVIADO_DB) if s in presentes]
 
     def descricao(op: str) -> str:
         o = cadastro.get(op.strip())
         return paineis.descricao_curta(o.descricao) if o else ""
 
-    revestimentos = _revestimentos_por_lote(db)
+    servicos, no_revestimento = _revestimentos(db)
+    hoje = agora_local().date()
+    lotes = [
+        _lote_dashboard(r, descricao(r.lote.op), servicos.get(r.lote.id, []), no_revestimento.get(r.lote.id), hoje) for r in itens
+    ]
+    # Setores na ordem do processo (os cartões de revestimento no lugar da etapa de revestimento); "Concluído" e
+    # "Enviado-DB" por último
+    lugar_revestimento = paineis.ORDEM_SETOR.get(fluxo.ETAPAS[fluxo.INDICE["fosfato"]].setor, 99)
+
+    def ordem(setor: str) -> tuple[int, str]:
+        return (lugar_revestimento if setor in REVESTIMENTOS else paineis.ORDEM_SETOR.get(setor, 99), setor)
+
+    presentes = {x["setor"] for x in lotes}
+    setores = sorted((s for s in presentes if s not in (paineis.CONCLUIDO, paineis.ENVIADO_DB)), key=ordem) + [
+        s for s in (paineis.CONCLUIDO, paineis.ENVIADO_DB) if s in presentes
+    ]
     return {
         "setores": setores,
-        "lotes": [_lote_dashboard(r, descricao(r.lote.op), revestimentos.get(r.lote.id, [])) for r in itens],
+        "lotes": lotes,
         "revestimentos": list(REVESTIMENTOS),
         "totais": paineis.totais(itens),
         "tendencias": paineis.tendencias(itens, datas_envio),

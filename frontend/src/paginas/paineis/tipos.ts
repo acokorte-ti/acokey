@@ -154,6 +154,8 @@ export interface LoteDashboard {
   nc: boolean;
   /** Serviços de revestimento dos envios a prestador do lote (envio cancelado não conta). */
   revestimentos: string[];
+  /** Está no revestimento agora (envio ainda não retornado): setor = o serviço e dias = dias desde o envio. */
+  no_revestimento: boolean;
 }
 
 export interface RespostaDashboard {

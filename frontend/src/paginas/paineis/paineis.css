@@ -437,6 +437,11 @@
   border-top: 3px solid var(--graf-enviado);
 }
 
+/* Lotes no prestador de revestimento agora (fosfato ou oxidação negra) */
+.dash-setor-revestimento {
+  border-top: 3px solid var(--alerta-borda);
+}
+
 .dash-setor-concluido {
   border-top: 3px solid var(--ok);
 }

@@ -260,36 +260,58 @@ def test_dashboard_agrupa_por_setor_e_mostra_kpis_so_para_quem_pode(cliente, adm
     assert tt_usuario.get("/api/dashboard").json()["kpis"] is not None
 
 
-def test_dashboard_diz_o_revestimento_de_cada_lote_para_o_filtro(cliente, admin, db):
-    fosfato = _lote(db, "26-4-900001", "900001")
+def test_dashboard_revestimento_filtro_e_cartao_proprio_de_quem_esta_no_revestimento(cliente, admin, db):
+    fosfato = _lote(db, "26-4-900001", "900001", dias=20)
     oxidacao = _lote(db, "26-4-900002", "900002", tipo="ARK")
     nos_dois = _lote(db, "26-4-900003", "900003", tipo="BOX")
     cancelado = _lote(db, "26-4-900004", "900004")
     ensaio = _lote(db, "26-4-900005", "900005")
+    sem_data = _lote(db, "26-4-900006", "900006", tipo="ARK")
+    concluido = _lote(db, "26-4-900007", "900007")
+    _concluir(db, concluido)
+    hoje = agora_local().date()
 
-    def enviar(numero: str, servico: str, lotes: list[Lote], status: str = "enviado") -> None:
-        envio = EnvioPrestador(numero=numero, prestador="REVESTIDORA EXEMPLO", tipo_servico=servico, status=status)
+    def enviar(numero: str, servico: str, lotes: list[Lote], status: str = "enviado", data: date | None = None) -> None:
+        envio = EnvioPrestador(numero=numero, prestador="REVESTIDORA EXEMPLO", tipo_servico=servico, status=status, data_envio=data)
         db.add(envio)
         db.flush()
         db.add_all(EnvioPrestadorLote(envio_id=envio.id, lote_id=lote.id) for lote in lotes)
 
-    enviar("EP-2026-901", "Revestimento fosfato", [fosfato, nos_dois])
+    enviar("EP-2026-901", "Revestimento fosfato", [fosfato, nos_dois, concluido], data=hoje - timedelta(days=5))
     enviar("EP-2026-902", "Revestimento fosfato", [fosfato], status="retornado")  # o mesmo serviço não repete
     enviar("EP-2026-903", "Revestimento oxidação negra", [oxidacao, nos_dois], status="retornado")
     enviar("EP-2026-904", "Revestimento oxidação negra", [cancelado], status="cancelado")  # cancelado não conta
-    enviar("EP-2026-905", "Ensaio de tração", [ensaio])  # só revestimento entra no filtro
+    enviar("EP-2026-905", "Ensaio de tração", [ensaio])  # só revestimento conta
+    enviar("EP-2026-906", "Revestimento oxidação negra", [sem_data])  # sem data de envio
     db.commit()
 
     dados = cliente.get("/api/dashboard").json()
     assert dados["revestimentos"] == ["Revestimento fosfato", "Revestimento oxidação negra"]
-    servicos = {x["numero"]: x["revestimentos"] for x in dados["lotes"]}
-    assert servicos == {
+    lotes = {x["numero"]: x for x in dados["lotes"]}
+    # Filtro: todo envio de revestimento, enviado ou retornado
+    assert {n: x["revestimentos"] for n, x in lotes.items()} == {
         "26-4-900001": ["Revestimento fosfato"],
         "26-4-900002": ["Revestimento oxidação negra"],
         "26-4-900003": ["Revestimento fosfato", "Revestimento oxidação negra"],
         "26-4-900004": [],
         "26-4-900005": [],
+        "26-4-900006": ["Revestimento oxidação negra"],
+        "26-4-900007": ["Revestimento fosfato"],
     }
+    # Cartão próprio: só quem está no revestimento agora (envio não retornado) e ainda em andamento
+    assert {n: x["setor"] for n, x in lotes.items()} == {
+        "26-4-900001": "Revestimento fosfato",
+        "26-4-900002": "Inspeção de recebimento",  # o envio já voltou
+        "26-4-900003": "Revestimento fosfato",
+        "26-4-900004": "Inspeção de recebimento",
+        "26-4-900005": "Inspeção de recebimento",
+        "26-4-900006": "Revestimento oxidação negra",
+        "26-4-900007": "Concluído",  # concluído não sai do lugar
+    }
+    assert lotes["26-4-900001"]["no_revestimento"] and not lotes["26-4-900002"]["no_revestimento"]
+    assert lotes["26-4-900001"]["dias"] == 5 and lotes["26-4-900001"]["etapa"] == "Receb. MP"  # dias desde o envio
+    assert lotes["26-4-900006"]["dias"] is None
+    assert dados["setores"] == ["Inspeção de recebimento", "Revestimento fosfato", "Revestimento oxidação negra", "Concluído"]
 
 
 # ---------------------------------------------------------------- Gantt

@@ -56,7 +56,7 @@ const COLUNAS: Coluna<LoteDashboard>[] = [
     celula: (l) => (
       <>
         {l.etapa}
-        {l.situacao === 'andamento' && <span className="sub">{haDias(l.dias)}</span>}
+        {l.situacao === 'andamento' && <span className="sub">{l.no_revestimento ? `no revestimento ${haDias(l.dias)}` : haDias(l.dias)}</span>}
       </>
     ),
   },
@@ -84,13 +84,14 @@ function tamanhoBolha(qtd: number, maior: number): number {
 
 function Bolha({ lote, maior }: { lote: LoteDashboard; maior: number }) {
   const tamanho = tamanhoBolha(lote.qtd, maior);
-  const dias = lote.dias ?? 0;
+  const dias = lote.dias;
+  const textoDias = dias === null ? '' : `${dias} ${dias === 1 ? 'dia' : 'dias'} ${lote.no_revestimento ? 'no revestimento' : 'nesta etapa'}`;
   const dica = [
     `OP ${lote.op} · Lote ${lote.numero}`,
     `${lote.tipo} · ${pecasTexto(lote.qtd)}`,
     `Item: ${lote.coditem || TRACO}`,
     `Etapa: ${lote.etapa}`,
-    lote.situacao === 'andamento' ? `${dias} ${dias === 1 ? 'dia' : 'dias'} nesta etapa` : '',
+    lote.situacao === 'andamento' ? textoDias : '',
     lote.nc ? 'Não conformidade aberta' : '',
     lote.revestimentos.length ? `Revestimento: ${lote.revestimentos.map(nomeRevestimento).join(' e ')}` : '',
   ]
@@ -144,14 +145,24 @@ function BolhasEnviados({ lotes }: { lotes: LoteDashboard[] }) {
   );
 }
 
-function CartaoSetor({ setor, lotes, maior }: { setor: string; lotes: LoteDashboard[]; maior: number }) {
+interface PropsSetor {
+  setor: string;
+  lotes: LoteDashboard[];
+  maior: number;
+  /** Cartão de um serviço de revestimento: lotes que estão no prestador agora. */
+  revestimento: boolean;
+}
+
+function CartaoSetor({ setor, lotes, maior, revestimento }: PropsSetor) {
   const enviado = setor === 'Enviado-DB';
   const concluido = setor === 'Concluído';
   const pecas = lotes.reduce((s, l) => s + l.qtd, 0);
   // Quem está parado há mais tempo aparece primeiro
   const ordenados = [...lotes].sort((a, b) => (b.dias ?? -1) - (a.dias ?? -1));
   return (
-    <section className={`cartao dash-setor ${enviado ? 'dash-setor-enviado' : concluido ? 'dash-setor-concluido' : ''}`}>
+    <section
+      className={`cartao dash-setor ${enviado ? 'dash-setor-enviado' : concluido ? 'dash-setor-concluido' : revestimento ? 'dash-setor-revestimento' : ''}`}
+    >
       <div className="dash-setor-topo">
         <div>
           <h3>{setor}</h3>
@@ -166,6 +177,9 @@ function CartaoSetor({ setor, lotes, maior }: { setor: string; lotes: LoteDashbo
       </div>
       <div className="dash-bolhas">{enviado ? <BolhasEnviados lotes={lotes} /> : ordenados.map((l) => <Bolha key={l.id} lote={l} maior={maior} />)}</div>
       {enviado && <span className="nota-discreta">Clique numa bolha para abrir a lista de databooks enviados daquele tipo.</span>}
+      {revestimento && (
+        <span className="nota-discreta">No prestador agora (envio ainda não retornado). Ao marcar o envio como retornado, o lote volta para o cartão da etapa.</span>
+      )}
     </section>
   );
 }
@@ -317,7 +331,7 @@ export function Dashboard() {
               {dados.setores
                 .filter((s) => (porSetor.get(s)?.length ?? 0) > 0)
                 .map((s) => (
-                  <CartaoSetor key={s} setor={s} lotes={porSetor.get(s) ?? []} maior={dados.maior_qtd} />
+                  <CartaoSetor key={s} setor={s} lotes={porSetor.get(s) ?? []} maior={dados.maior_qtd} revestimento={dados.revestimentos.includes(s)} />
                 ))}
             </div>
           )}
