@@ -26,7 +26,7 @@ from app import fluxo, parametros
 from app.config import agora_local
 from app.db import get_db
 from app.estado import estado_lotes
-from app.expedicao import cadastro_ops, cliente_curto, descricao_curta, ler_peso, lote_com_qtd, lote_completo, numero_previsto
+from app.expedicao import cadastro_ops, cliente_curto, descricao_curta, lote_com_qtd, lote_completo, numero_previsto
 from app.fluxo import NC_EM_ABERTO
 from app.historico import registrar_evento
 from app.lotes import numero_em_uso
@@ -115,7 +115,6 @@ def _itens_detalhados(db: Session, of: OrdemFaturamento) -> list[dict]:
             "lote_com_qtd": lote_com_qtd(lote.numero, lote.qtd, of.data_emissao),
             "coditem": lote.coditem or (op.coditem if op else ""), "descricao": descricao_curta(op.descricao if op else ""),
             "qtd": lote.qtd or 0, "qtd_faturada": item.qtd_faturada or 0, "volumes": item.volumes or 0,
-            "peso_liq": float(item.peso_liq or 0), "peso_bruto": float(item.peso_bruto or 0),
         })  # fmt: skip
     return linhas
 
@@ -213,8 +212,7 @@ def detalhe(of_id: int, db: Session = Depends(get_db), _: Contexto = Depends(EXP
         "itens": itens,
         "totais": {
             "qtd": sum(i["qtd"] for i in itens), "qtd_faturada": sum(i["qtd_faturada"] for i in itens),
-            "volumes": sum(i["volumes"] for i in itens), "peso_liq": round(sum(i["peso_liq"] for i in itens), 3),
-            "peso_bruto": round(sum(i["peso_bruto"] for i in itens), 3),
+            "volumes": sum(i["volumes"] for i in itens),
         },
         "pode_editar": of.status in EDITAVEL,
         "proximos": list(TRANSICOES.get(of.status, ())),
@@ -228,8 +226,7 @@ class ItemOF(BaseModel):
     lote_id: int
     qtd_faturada: int | None = None  # vazio = quantidade do lote
     volumes: int = 0
-    peso_liq: float | str | None = None
-    peso_bruto: float | str | None = None
+    # Sem peso líquido e bruto: a OF não usa (pedido de 09/12/2026). As colunas ficam no banco com o que já foi gravado.
     numero_corrigido: str | None = None  # só quando a pessoa corrigiu o nº do lote na tela
 
 
@@ -270,8 +267,6 @@ def _validar(db: Session, corpo: OFEntrada) -> tuple[dict, list[tuple[ItemOF, Lo
             raise HTTPException(422, f"Os volumes do lote {lote.numero} não podem ser negativos.")
         if max(item.qtd_faturada or 0, item.volumes) > 1_000_000:
             raise HTTPException(422, f"Quantidade grande demais no lote {lote.numero}.")
-        item.peso_liq = str(ler_peso(item.peso_liq, lote.numero))
-        item.peso_bruto = str(ler_peso(item.peso_bruto, lote.numero))
         novo = limpar_texto(item.numero_corrigido or "").strip()
         if not novo or novo == lote.numero:
             continue
@@ -303,14 +298,11 @@ def _corrigir_numeros(db: Session, ctx: Contexto, itens: list[tuple[ItemOF, Lote
 def _gravar_item(vinculo: OrdemFaturamentoLote, item: ItemOF, lote: Lote, ordem: int) -> None:
     vinculo.qtd_faturada = item.qtd_faturada if item.qtd_faturada is not None else (lote.qtd or 0)
     vinculo.volumes = item.volumes
-    vinculo.peso_liq = item.peso_liq
-    vinculo.peso_bruto = item.peso_bruto
     vinculo.ordem = ordem
 
 
 def _quantidades(v: OrdemFaturamentoLote) -> dict:
-    return {"qtd_faturada": v.qtd_faturada or 0, "volumes": v.volumes or 0, "peso_liq": str(ler_peso(v.peso_liq, "")),
-            "peso_bruto": str(ler_peso(v.peso_bruto, ""))}  # fmt: skip
+    return {"qtd_faturada": v.qtd_faturada or 0, "volumes": v.volumes or 0}
 
 
 @rota.post("/faturamento", status_code=201)

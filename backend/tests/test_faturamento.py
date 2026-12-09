@@ -30,7 +30,7 @@ def _pronto(db, lote: Lote) -> Lote:
 def _corpo(*lote_ids, **extra):
     return {"data_emissao": "2026-11-24", "cliente": "CLIENTE EXEMPLO", "pedido_cliente": "PO-1", "piv": "80001",
             "destinatario": "Fulano <fulano@exemplo.com>", "observacoes": "Embalagem especial",
-            "itens": [{"lote_id": i, "volumes": 2, "peso_liq": "12,5", "peso_bruto": 13.75} for i in lote_ids], **extra}  # fmt: skip
+            "itens": [{"lote_id": i, "volumes": 2} for i in lote_ids], **extra}  # fmt: skip
 
 
 def test_formato_do_lote_da_of():
@@ -56,15 +56,17 @@ def test_lotes_disponiveis_mostram_prontos_e_bloqueados_com_motivo(cliente, admi
 
 def test_criar_of_com_lote_pronto(cliente, admin, db):
     lote = _pronto(db, lote_exemplo(db))
-    r = cliente.post("/api/faturamento", json=_corpo(lote.id), headers=_h(admin))
+    corpo = _corpo(lote.id)
+    corpo["itens"][0].update(peso_liq="dez", peso_bruto=13.75)  # tela antiga ainda aberta: a OF não usa peso, ignora
+    r = cliente.post("/api/faturamento", json=corpo, headers=_h(admin))
     assert r.status_code == 201, r.text
     assert r.json()["numero"] == f"OF-{ANO}-001"
     d = cliente.get(f"/api/faturamento/{r.json()['id']}").json()
     assert d["status"] == "rascunho" and d["pode_editar"] is True and d["proximos"] == ["emitida", "cancelada"]
     item = d["itens"][0]
     assert item["qtd_faturada"] == 72 and item["qtd"] == 72  # sem qtd liberada, vai o lote inteiro
-    assert item["lote_com_qtd"] == "26-4-900001 (72 Peças)" and item["peso_liq"] == 12.5 and item["peso_bruto"] == 13.75
-    assert d["totais"] == {"qtd": 72, "qtd_faturada": 72, "volumes": 2, "peso_liq": 12.5, "peso_bruto": 13.75}
+    assert item["lote_com_qtd"] == "26-4-900001 (72 Peças)" and "peso_liq" not in item and "peso_bruto" not in item
+    assert d["totais"] == {"qtd": 72, "qtd_faturada": 72, "volumes": 2}
     assert d["criado_por"] == "Administrador"
     assert any(f"OF-{ANO}-001" in t for t in db.scalars(select(Evento.texto).where(Evento.lote_id == lote.id)))
     assert db.scalar(select(Auditoria).where(Auditoria.acao == "CRIAR", Auditoria.entidade == "ordem_faturamento")) is not None
@@ -83,9 +85,9 @@ def test_lote_com_pendencia_nao_entra(cliente, admin, db):
     corpo = _corpo(lote.id)
     corpo["itens"][0]["qtd_faturada"] = -1
     assert cliente.post("/api/faturamento", json=corpo, headers=_h(admin)).status_code == 422
-    corpo["itens"][0].update(qtd_faturada=60, peso_liq="dez")
+    corpo["itens"][0].update(qtd_faturada=60, volumes=-1)
     r = cliente.post("/api/faturamento", json=corpo, headers=_h(admin))
-    assert r.status_code == 422 and "Peso inválido" in r.json()["detail"]
+    assert r.status_code == 422 and "volumes" in r.json()["detail"]
     assert db.scalar(select(OrdemFaturamento)) is None
 
 
@@ -207,9 +209,10 @@ def test_pdf_da_of_e_documento_interno(cliente, admin, db):
         # Espaços e quebras normalizados: no servidor (fonte DejaVu, mais larga) um título como "Qtd lote" quebra linha
         texto = " ".join("\n".join(p.get_text() for p in documento).split())
     for esperado in ("ORDEM DE FATURAMENTO", f"OF-{ANO}-001", "CLIENTE PADRAO EXEMPLO", "26-4-900001 (72 Peças)",
-                     "26-4-900002 (10 Peças)", "Qtd lote", "Qtd lib.", "Totais", "12,50 kg", "PO-1", "80001", "Qualidade",
+                     "26-4-900002 (10 Peças)", "Qtd lote", "Qtd lib.", "Totais", "PO-1", "80001", "Qualidade",
                      "PCP / Expedição", "Faturamento"):  # fmt: skip
         assert esperado in texto, esperado
+    assert "Peso" not in texto and " kg" not in texto  # a OF não leva peso
     assert db.scalar(select(Auditoria).where(Auditoria.acao == "GERAR_PDF", Auditoria.entidade == "ordem_faturamento")) is not None
 
 

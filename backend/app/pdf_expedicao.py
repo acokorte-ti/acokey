@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from app import parametros
 from app.arquivos import caminho_seguro
-from app.expedicao import lote_com_qtd, moeda, peso, peso_sempre
+from app.expedicao import lote_com_qtd, moeda, peso
 from app.models import EnvioPrestadorFoto, OrdemFaturamento
 from app.pdf_comum import LARGURA_UTIL, LOGO, empresa, fontes
 
@@ -365,24 +365,19 @@ def pdf_of(db: Session, of: OrdemFaturamento, itens: list[dict]) -> bytes:
     rotulo = lambda texto: Paragraph(f"<b>{texto}</b>", e.rotulo)  # noqa: E731
     v = lambda texto: Paragraph(_t(texto), e.valor)  # noqa: E731
     b = lambda texto: Paragraph(f"<b>{_t(texto)}</b>", e.valor)  # noqa: E731
-    linhas = [[rotulo(t) for t in ("OP", "Tipo", "Nº do lote", "COD.", "Descrição", "Qtd lote", "Qtd lib.", "Vol.", "Peso líq.",
-                                   "Peso bruto")]]  # fmt: skip
-    larguras = [14 * mm, 10 * mm, 38 * mm, 14 * mm, 34 * mm, 12 * mm, 12 * mm, 8 * mm, 20 * mm, 24 * mm]  # 186 mm
+    # Sem peso líquido e bruto: a OF não usa (pedido de 09/12/2026)
+    linhas = [[rotulo(t) for t in ("OP", "Tipo", "Nº do lote", "COD.", "Descrição", "Qtd lote", "Qtd lib.", "Vol.")]]
+    larguras = [14 * mm, 10 * mm, 40 * mm, 16 * mm, 68 * mm, 14 * mm, 14 * mm, 10 * mm]  # 186 mm
     total_lote = total_lib = total_vol = 0
-    total_liq = total_bruto = 0.0
     for item in itens:
         # Nº completo do lote + quantidade total entre parênteses, com o ano/trimestre da emissão da OF
         linhas.append([v(item["op"]), v(item["tipo"]), v(lote_com_qtd(item["numero"], item["qtd"], of.data_emissao)),
                        v(item["coditem"] or "—"), Paragraph(_t(item["descricao"] or "—"), e.rotulo), v(item["qtd"]),
-                       v(item["qtd_faturada"]), v(item["volumes"]), v(peso_sempre(item["peso_liq"])),
-                       v(peso_sempre(item["peso_bruto"]))])  # fmt: skip
+                       v(item["qtd_faturada"]), v(item["volumes"])])  # fmt: skip
         total_lote += item["qtd"]
         total_lib += item["qtd_faturada"]
         total_vol += item["volumes"]
-        total_liq += item["peso_liq"]
-        total_bruto += item["peso_bruto"]
-    linhas.append([b("Totais"), "", "", "", "", b(total_lote), b(total_lib), b(total_vol), b(peso_sempre(total_liq)),
-                   b(peso_sempre(total_bruto))])  # fmt: skip
+    linhas.append([b("Totais"), "", "", "", "", b(total_lote), b(total_lib), b(total_vol)])
     tabela = Table(linhas, colWidths=larguras)
     tabela.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), CINZA_FUNDO),

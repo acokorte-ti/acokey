@@ -154,11 +154,6 @@ def peso(valor) -> str:
     return _kg(numero) if numero else "—"
 
 
-def peso_sempre(valor) -> str:
-    """'0,00 kg' também quando é zero (linha de totais e tabela da OF)."""
-    return _kg(decimal(valor))
-
-
 def moeda(valor) -> str:
     """'R$ 1.234,50'; zero ou vazio vira '—'."""
     numero = decimal(valor)

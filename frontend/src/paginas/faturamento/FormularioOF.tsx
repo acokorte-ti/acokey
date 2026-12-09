@@ -8,7 +8,7 @@ import { useAvisos } from '../../lib/avisos';
 import { contemTermos, inteiro } from '../../lib/formato';
 import { enterVaiParaProximo } from '../../lib/teclado';
 import { useAtrasado, useCarga } from '../../lib/useCarga';
-import { decimalDe, inteiroDe, pesoBr, textoDoPeso } from '../envios/comum';
+import { inteiroDe } from '../envios/comum';
 import type { DadosLoteOF, LoteParaFaturar, OFDetalhe, OFEntrada, OpcoesOF } from './tipos';
 
 interface AvisoPiv {
@@ -17,7 +17,7 @@ interface AvisoPiv {
 }
 
 function dadosIniciais(lote: LoteParaFaturar): DadosLoteOF {
-  return { qtd_faturada: String(lote.qtd || ''), volumes: '', peso_liq: '', peso_bruto: '', numero: lote.lote_completo };
+  return { qtd_faturada: String(lote.qtd || ''), volumes: '', numero: lote.lote_completo };
 }
 
 export function FormularioOF() {
@@ -71,8 +71,6 @@ export function FormularioOF() {
           {
             qtd_faturada: String(i.qtd_faturada),
             volumes: i.volumes ? String(i.volumes) : '',
-            peso_liq: textoDoPeso(i.peso_liq),
-            peso_bruto: textoDoPeso(i.peso_bruto),
             numero: porId.get(i.lote_id)?.lote_completo ?? i.lote_completo,
           },
         ]),
@@ -132,18 +130,16 @@ export function FormularioOF() {
   }
 
   function mudar(loteId: number, campo: keyof DadosLoteOF, valor: string) {
-    setDados((d) => ({ ...d, [loteId]: { ...(d[loteId] ?? { qtd_faturada: '', volumes: '', peso_liq: '', peso_bruto: '', numero: '' }), [campo]: valor } }));
+    setDados((d) => ({ ...d, [loteId]: { ...(d[loteId] ?? { qtd_faturada: '', volumes: '', numero: '' }), [campo]: valor } }));
   }
 
   const totais = useMemo(() => {
-    const t = { qtd: 0, liberada: 0, volumes: 0, liq: 0, bruto: 0 };
+    const t = { qtd: 0, liberada: 0, volumes: 0 };
     for (const lote of selecionados) {
       const d = dados[lote.id];
       t.qtd += lote.qtd;
       t.liberada += !d || d.qtd_faturada.trim() === '' ? lote.qtd : inteiroDe(d.qtd_faturada);
       t.volumes += inteiroDe(d?.volumes);
-      t.liq += decimalDe(d?.peso_liq);
-      t.bruto += decimalDe(d?.peso_bruto);
     }
     return t;
   }, [selecionados, dados]);
@@ -170,8 +166,6 @@ export function FormularioOF() {
           lote_id: lote.id,
           qtd_faturada: d.qtd_faturada.trim() === '' ? null : inteiroDe(d.qtd_faturada),
           volumes: inteiroDe(d.volumes),
-          peso_liq: d.peso_liq.trim(),
-          peso_bruto: d.peso_bruto.trim(),
           // Só corrige o nº do lote se a pessoa mudou o que o campo mostrava
           numero_corrigido: numero && numero !== lote.lote_completo && numero !== lote.numero ? numero : null,
         };
@@ -360,7 +354,7 @@ export function FormularioOF() {
             Peças por OP <span className="sub-linha">(dados de transporte)</span>
           </h2>
           <p className="dica">
-            Para cada OP marcada, informe a qtd liberada, os volumes e os pesos. O total é calculado sozinho. Se o nº do lote estiver errado,
+            Para cada OP marcada, informe a qtd liberada e os volumes. O total é calculado sozinho. Se o nº do lote estiver errado,
             corrija na própria linha (a correção fica registrada na auditoria).
           </p>
           {selecionados.length === 0 ? (
@@ -376,8 +370,6 @@ export function FormularioOF() {
                     <th scope="col">CODITEM</th>
                     <th scope="col" className="num">Qtd liberada</th>
                     <th scope="col" className="num">Volumes</th>
-                    <th scope="col" className="num">Peso líq. (kg)</th>
-                    <th scope="col" className="num">Peso bruto (kg)</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -385,15 +377,15 @@ export function FormularioOF() {
                     const d = dados[lote.id] ?? dadosIniciais(lote);
                     const liberada = d.qtd_faturada.trim() === '' ? lote.qtd : inteiroDe(d.qtd_faturada);
                     const corrigido = d.numero.trim() !== '' && d.numero.trim() !== lote.lote_completo && d.numero.trim() !== lote.numero;
-                    const numerico = (campo: 'qtd_faturada' | 'volumes' | 'peso_liq' | 'peso_bruto', rotulo: string, decimal = false) => (
+                    const numerico = (campo: 'qtd_faturada' | 'volumes', rotulo: string) => (
                       <input
                         type="text"
-                        inputMode={decimal ? 'decimal' : 'numeric'}
+                        inputMode="numeric"
                         className="env-num"
                         aria-label={`${rotulo} da OP ${lote.op}`}
                         placeholder="0"
                         value={d[campo]}
-                        onChange={(e) => mudar(lote.id, campo, decimal ? e.target.value.replace(/[^\d.,]/g, '') : e.target.value.replace(/\D/g, ''))}
+                        onChange={(e) => mudar(lote.id, campo, e.target.value.replace(/\D/g, ''))}
                       />
                     );
                     return (
@@ -419,8 +411,6 @@ export function FormularioOF() {
                           {liberada > lote.qtd && <span className="fat-aviso-numero">maior que o lote ({inteiro(lote.qtd)})</span>}
                         </td>
                         <td className="num">{numerico('volumes', 'Volumes')}</td>
-                        <td className="num">{numerico('peso_liq', 'Peso líquido', true)}</td>
-                        <td className="num">{numerico('peso_bruto', 'Peso bruto', true)}</td>
                       </tr>
                     );
                   })}
@@ -432,8 +422,6 @@ export function FormularioOF() {
                     </th>
                     <td className="num">{inteiro(totais.liberada)}</td>
                     <td className="num">{inteiro(totais.volumes)}</td>
-                    <td className="num">{pesoBr(totais.liq)}</td>
-                    <td className="num">{pesoBr(totais.bruto)}</td>
                   </tr>
                 </tfoot>
               </table>
