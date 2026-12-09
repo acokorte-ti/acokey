@@ -81,16 +81,10 @@ def conferir_conteudo(inicio: bytes, extensao: str) -> bool:
     return esperado is None or any(inicio.startswith(a) for a in esperado)
 
 
-def salvar_upload(
-    arquivo: UploadFile,
-    pasta: str,
-    extensoes: set[str] = DOCUMENTOS,
-    limite_mb: int = LIMITE_PADRAO_MB,
-) -> tuple[str, str]:
-    """Grava um arquivo enviado pela tela. Devolve (caminho relativo, nome original para mostrar)."""
+def ler_upload(arquivo: UploadFile, extensoes: set[str] = DOCUMENTOS, limite_mb: int = LIMITE_PADRAO_MB) -> tuple[bytes, str, str]:
+    """Lê e confere um arquivo enviado pela tela, sem gravar. Devolve (conteúdo, nome original, extensão)."""
     nome_original = Path(arquivo.filename or "").name or "arquivo"
-    nome = nome_seguro(nome_original)
-    extensao = Path(nome).suffix.lower()
+    extensao = Path(nome_seguro(nome_original)).suffix.lower()
     if extensao not in extensoes:
         aceitos = ", ".join(sorted(e.lstrip(".").upper() for e in extensoes))
         raise HTTPException(422, f"O arquivo '{nome_original}' não é aceito aqui. Tipos aceitos: {aceitos}.")
@@ -102,7 +96,18 @@ def salvar_upload(
         raise HTTPException(422, f"O arquivo '{nome_original}' está vazio.")
     if not conferir_conteudo(conteudo[:16], extensao):
         raise HTTPException(422, f"O conteúdo de '{nome_original}' não é de um arquivo {extensao.lstrip('.').upper()}.")
-    absoluto, relativo = _destino(pasta, nome)
+    return conteudo, nome_original, extensao
+
+
+def salvar_upload(
+    arquivo: UploadFile,
+    pasta: str,
+    extensoes: set[str] = DOCUMENTOS,
+    limite_mb: int = LIMITE_PADRAO_MB,
+) -> tuple[str, str]:
+    """Grava um arquivo enviado pela tela. Devolve (caminho relativo, nome original para mostrar)."""
+    conteudo, nome_original, _ = ler_upload(arquivo, extensoes, limite_mb)
+    absoluto, relativo = _destino(pasta, nome_seguro(nome_original))
     absoluto.write_bytes(conteudo)
     return relativo, nome_original
 

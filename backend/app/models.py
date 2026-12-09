@@ -258,6 +258,7 @@ class Desenho(Base):
     nome_arquivo: Mapped[str] = mapped_column(String(255), default="", server_default="")
     peso: Mapped[Decimal | None] = mapped_column(Numeric(10, 3))  # kg por peça
     valor: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))  # R$ por peça
+    material_item: Mapped[str] = mapped_column(String(40), default="", server_default="")  # vai na etiqueta do envio
     criado_em: Mapped[datetime | None] = mapped_column(DateTime)
     criado_por: Mapped[str] = mapped_column(String(120), default="", server_default="")
     alterado_em: Mapped[datetime | None] = mapped_column(DateTime)
@@ -306,6 +307,8 @@ class MateriaPrimaAnexo(Base):
     nome: Mapped[str] = mapped_column(String(255))
     arquivo: Mapped[str] = mapped_column(String(400))  # caminho dentro da pasta de arquivos
     quando: Mapped[datetime | None] = mapped_column(DateTime)
+    # Só no certificado de composição química: a tabela conferida (elemento, mín, máx, resultado). Ver app/certificado_quimico
+    composicao: Mapped[dict | None] = mapped_column(Json)
     removido_em: Mapped[datetime | None] = mapped_column(DateTime)
     removido_por: Mapped[str] = mapped_column(String(120), default="", server_default="")
     removido_motivo: Mapped[str] = mapped_column(Text, default="", server_default="")

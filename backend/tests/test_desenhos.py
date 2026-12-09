@@ -76,11 +76,12 @@ def test_novo_desenho_vem_do_mega_e_recusa_codigo_que_nao_existe_la(cliente, adm
     assert r.status_code == 422 and "não existe no cadastro de produtos do Mega" in r.json()["detail"]
     assert _novo(cliente, admin, "12A").status_code == 422
     r = _novo(cliente, admin, "90001", arquivo=PDF, codigo_desenho="ABC-DE-PIN-99-99 REV 0", peso="0,235", valor="1.234,5",
-              descricao="DIGITADA NAO VALE COM O MEGA NO AR")  # fmt: skip
+              material_item="99001", descricao="DIGITADA NAO VALE COM O MEGA NO AR")  # fmt: skip
     assert r.status_code == 201, r.text
     d = r.json()["desenho"]
     assert d["descricao"] == MEGA["90001"] and d["origem_descricao"] == "mega" and d["classificacao"] == "PIN"
     assert d["peso"] == "0.235" and d["valor"] == "1234.5" and d["tem_pdf"] is True and d["nome_arquivo"] == "desenho.pdf"
+    assert d["material_item"] == "99001"
     assert cliente.get("/api/recursos/desenhos/90001").content == PDF
     assert _novo(cliente, admin, "90001").status_code == 409  # um desenho por item
     assert cliente.get("/api/desenhos/mega/90001").json()["ja_cadastrado"] is True
@@ -153,6 +154,18 @@ def test_peso_e_valor_por_peca_validados_sem_arredondar(cliente, admin, db):
     db.refresh(desenho)
     assert desenho.peso is None and desenho.valor is None and desenho.alterado_por == "Administrador"
     assert cliente.put("/api/desenhos/99999", json={}, headers=_h(admin)).status_code == 404
+
+
+def test_material_item_da_etiqueta_do_envio(cliente, admin, db):
+    desenho_exemplo(db, "90001")
+    r = cliente.put("/api/desenhos/90001", json={"material_item": " 99001 "}, headers=_h(admin))
+    assert r.status_code == 200 and r.json()["desenho"]["material_item"] == "99001"
+    (auditoria,) = _auditorias(db, "ALTERAR")
+    assert auditoria.detalhes["material_item"] == ["", "99001"]
+    # Tela antiga (sem o campo): não apaga o que foi digitado
+    assert cliente.put("/api/desenhos/90001", json={"peso": "1"}, headers=_h(admin)).json()["desenho"]["material_item"] == "99001"
+    r = cliente.put("/api/desenhos/90001", json={"material_item": "x" * 41}, headers=_h(admin))
+    assert r.status_code == 422
 
 
 def test_trocar_o_pdf_guarda_o_anterior(cliente, admin, db, pasta_arquivos):

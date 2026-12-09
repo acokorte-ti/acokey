@@ -13,7 +13,11 @@ O que mudou em relação ao antigo:
 - Aprovar, reprovar, carimbar e reabrir exigem "pode aprovar"; cancelar exige "pode aprovar" ou administrador
   (no antigo era a senha administrativa compartilhada).
 - O lote se liga à corrida pelo id da matéria-prima. O texto da corrida só vale para lotes antigos sem esse vínculo.
+- Pedido da Qualidade (09/12/2026): o envio dos anexos só passa se a corrida ficar com pelo menos 2 documentos e, se
+  ela ainda não tem o certificado de composição química conferido, um dos arquivos tem de ser ele, com cada resultado
+  entre o Mín e o Máx do próprio certificado (app/certificado_quimico; a IA pode preencher a tabela para conferir).
 """
+import json
 import logging
 import re
 from collections import defaultdict
@@ -21,14 +25,14 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import false, func, or_, select
 from sqlalchemy.orm import Session
 
-from app import arquivos, fluxo, mega
-from app.arquivos import DOCUMENTOS, resposta_arquivo, salvar_upload
+from app import arquivos, certificado_quimico, fluxo, leitura_foto, mega
+from app.arquivos import DOCUMENTOS, ler_upload, resposta_arquivo
 from app.carimbo import ErroCarimbo, carimbar_pdf
 from app.config import agora_local
 from app.db import get_db
@@ -43,6 +47,7 @@ rota = APIRouter()
 
 MARCA_CARIMBO = "_APROVADO"  # sufixo do nome do PDF carimbado (o mesmo do sistema antigo)
 QUANTIDADES = ("qt_fund", "qt_real", "qt_ok", "qt_rej", "qt_retrab", "qt_cp_tt")
+MINIMO_DOCUMENTOS = 2  # certificado químico + o outro documento da corrida
 _PREFIXO_DESCRICAO = re.compile(r"INSTR\.?\s*CONTROLE\s*TRAVAMENTO\s*(?:DES\s+)?", re.IGNORECASE)
 
 
@@ -138,7 +143,8 @@ def _anexos_ativos(db: Session, mp_id: int) -> list[MateriaPrimaAnexo]:
 
 def _anexo_dict(a: MateriaPrimaAnexo) -> dict:
     pdf = a.nome.lower().endswith(".pdf")
-    return {"id": a.id, "nome": a.nome, "quando": a.quando, "pdf": pdf, "carimbado": _carimbado(a.nome)}
+    composicao = (a.composicao or {}).get("elementos") if a.composicao else None
+    return {"id": a.id, "nome": a.nome, "quando": a.quando, "pdf": pdf, "carimbado": _carimbado(a.nome), "composicao": composicao}
 
 
 def descricao_curta(descricao: str) -> str:
@@ -314,9 +320,13 @@ def ver(mp_id: int, ctx: Contexto = Depends(QUALIDADE), db: Session = Depends(ge
         {"op": o.op, "coditem": o.coditem, "descricao": descricao_curta(o.descricao), "qt_lote": o.qt_lote}
         for o in db.scalars(consulta_ops)
     ]
+    anexos = _anexos_ativos(db, mp.id)
     return {
         "corrida": calcular(mp, sum(lote.qtd for lote in vinculados)),
-        "anexos": [_anexo_dict(a) for a in _anexos_ativos(db, mp.id)],
+        "anexos": [_anexo_dict(a) for a in anexos],
+        "minimo_documentos": MINIMO_DOCUMENTOS,
+        "tem_certificado": any(a.composicao for a in anexos),
+        "leitura_ia": leitura_foto.disponivel(),
         "lotes": lotes,
         "vinculaveis": vinculaveis,
         "ops": ops,
@@ -401,10 +411,28 @@ def _buscar_anexo(db: Session, anexo_id: int, mp_id: int | None = None) -> Mater
     return anexo
 
 
+def _composicao_conferida(texto: str) -> list[dict]:
+    """Tabela do certificado confirmada na tela (JSON) -> linhas conferidas. 422 se algum resultado não confere."""
+    try:
+        bruto = json.loads(texto or "[]")
+        if not isinstance(bruto, list):
+            raise ValueError
+        entradas = [certificado_quimico.ElementoEntrada.model_validate(item) for item in bruto]
+    except (ValueError, ValidationError):
+        raise HTTPException(422, "A tabela do certificado químico veio num formato inválido. Recarregue a página e tente "
+                                 "de novo.") from None
+    linhas, problemas = certificado_quimico.conferir(entradas)
+    if problemas:
+        raise HTTPException(422, f"O certificado químico não confere: {'; '.join(problemas)}. Nenhum arquivo foi anexado.")
+    return linhas
+
+
 @rota.post("/materia-prima/{mp_id}/anexos", status_code=201)
 def anexar(
     mp_id: int,
     arquivos_enviados: list[UploadFile] = File(..., alias="arquivos"),
+    certificado: int | None = Form(None),  # posição (0, 1...) do certificado químico entre os arquivos enviados
+    composicao: str = Form("", max_length=20_000),  # tabela conferida: [{"elemento", "minimo", "maximo", "resultado"}]
     ctx: Contexto = Depends(QUALIDADE),
     db: Session = Depends(get_db),
 ) -> dict:
@@ -412,15 +440,67 @@ def anexar(
     enviados = [a for a in arquivos_enviados if a.filename]
     if not enviados:
         raise HTTPException(422, "Escolha um ou mais arquivos.")
+    lidos = [ler_upload(enviado, DOCUMENTOS) for enviado in enviados]  # confere todos antes de gravar qualquer um
+    ativos = _anexos_ativos(db, mp.id)
+    if len(ativos) + len(lidos) < MINIMO_DOCUMENTOS:
+        raise HTTPException(422, f"A corrida precisa ter pelo menos {MINIMO_DOCUMENTOS} documentos (o certificado de "
+                                 "composição química e o outro documento). Escolha os dois juntos.")  # fmt: skip
+    if certificado is None and not any(a.composicao for a in ativos):
+        raise HTTPException(422, "Marque qual dos arquivos é o certificado de composição química e confira a tabela dele.")
+    if certificado is not None and not 0 <= certificado < len(lidos):
+        raise HTTPException(422, "O certificado químico marcado não está entre os arquivos enviados.")
+    linhas = _composicao_conferida(composicao) if certificado is not None else []
+
     agora = agora_local()
     nomes = []
-    for enviado in enviados:
-        relativo, original = salvar_upload(enviado, f"materia_prima/{mp.id}", DOCUMENTOS)
-        db.add(MateriaPrimaAnexo(materia_prima_id=mp.id, nome=original[:255], arquivo=relativo, quando=agora))
+    for posicao, (conteudo, original, _) in enumerate(lidos):
+        relativo = arquivos.salvar_bytes(conteudo, f"materia_prima/{mp.id}", original)
+        conferida = {"elementos": linhas, "conferido_por": ctx.usuario.nome} if posicao == certificado else None
+        db.add(MateriaPrimaAnexo(materia_prima_id=mp.id, nome=original[:255], arquivo=relativo, quando=agora, composicao=conferida))
         nomes.append(original)
-    auditar(db, ctx, "ANEXAR", "materia_prima", mp.id, {"arquivos": nomes})
+    detalhes: dict = {"arquivos": nomes}
+    if certificado is not None:
+        detalhes |= {"certificado_quimico": nomes[certificado], "composicao": linhas}
+    auditar(db, ctx, "ANEXAR", "materia_prima", mp.id, detalhes)
     db.commit()
     return {"mensagem": f"{len(nomes)} arquivo(s) anexado(s)."}
+
+
+@rota.post("/materia-prima/{mp_id}/certificado/ler")
+def ler_certificado(mp_id: int, arquivo: UploadFile = File(...), ctx: Contexto = Depends(QUALIDADE),
+                    db: Session = Depends(get_db)) -> dict:  # fmt: skip
+    """Lê a tabela do certificado de composição química com a IA e devolve as linhas para a pessoa conferir.
+
+    Nada é gravado aqui: o arquivo e a tabela conferida vão juntos no envio dos anexos.
+    """
+    mp = _buscar(db, mp_id)
+    if not leitura_foto.disponivel():
+        raise HTTPException(503, "A leitura automática não está ligada neste servidor. Preencha a tabela do certificado à mão.")
+    conteudo, nome, extensao = ler_upload(arquivo, DOCUMENTOS)
+    corrida = mp.corrida
+    db.commit()  # nada pendente: só devolve a conexão ao pool enquanto a IA lê (até 100 s)
+    try:
+        lido = certificado_quimico.ler(conteudo, extensao)
+    except leitura_foto.ErroLeitura as erro:
+        raise HTTPException(erro.status, str(erro)) from erro
+    linhas = certificado_quimico.normalizar(lido) if lido.e_certificado_quimico else []
+    nao_lidos = sum(len(linha["nao_lidos"]) for linha in linhas)
+    mesma = certificado_quimico.mesma_corrida(lido.corrida, corrida) if lido.e_certificado_quimico else None
+    auditar(db, ctx, "LER_CERTIFICADO", "materia_prima", mp.id,
+            {"arquivo": nome, "certificado_quimico": lido.e_certificado_quimico, "corrida_lida": lido.corrida[:60],
+             "elementos": linhas, "nao_lidos": nao_lidos})  # fmt: skip
+    db.commit()
+    avisos = []
+    if not lido.e_certificado_quimico:
+        avisos.append("O arquivo não parece ser um certificado de composição química.")
+    elif not linhas:
+        avisos.append("Nenhum elemento foi encontrado na tabela do certificado.")
+    if mesma is False:
+        avisos.append(f"A corrida impressa no certificado ({lido.corrida.strip()[:60]}) é diferente da lançada ({corrida}): "
+                      "confira se é o certificado certo.")  # fmt: skip
+    if lido.observacao.strip():
+        avisos.append(f"Observação da leitura: {lido.observacao.strip()[:300]}")
+    return {"elementos": linhas, "nao_lidos": nao_lidos, "aviso": " ".join(avisos)}
 
 
 @rota.get("/materia-prima/anexos/{anexo_id}/arquivo")
@@ -510,7 +590,7 @@ def carimbar(mp_id: int, anexo_id: int, ctx: Contexto = Depends(APROVADOR), db: 
             anterior.removido_em, anterior.removido_por = agora, ctx.usuario.nome
             anterior.removido_motivo = "Substituído por um novo carimbo do mesmo certificado"
     novo = MateriaPrimaAnexo(
-        materia_prima_id=mp.id, nome=novo_nome, quando=agora,
+        materia_prima_id=mp.id, nome=novo_nome, quando=agora, composicao=anexo.composicao,  # o carimbado é o mesmo certificado
         arquivo=arquivos.salvar_bytes(carimbado, f"materia_prima/{mp.id}", novo_nome),
     )  # fmt: skip
     db.add(novo)

@@ -95,7 +95,10 @@ function LinhaDesenho({ desenho: d, podeEditar, aoTrocar, aoEditar, abrirItem }:
           Descrição {ORIGEM[d.origem_descricao]}
         </span>
       </td>
-      <td className="mono">{d.codigo_desenho || <span className="sub-linha">não informado</span>}</td>
+      <td className="mono">
+        {d.codigo_desenho || <span className="sub-linha">não informado</span>}
+        {d.material_item && <span className="sub-linha esp-origem">Material item: {d.material_item}</span>}
+      </td>
       {podeEditar ? (
         <>
           <td className="num">
@@ -159,7 +162,7 @@ function LinhaDesenho({ desenho: d, podeEditar, aoTrocar, aoEditar, abrirItem }:
   );
 }
 
-// ---------------------------------------------------------------- janela Editar (descrição, código do desenho, PDF)
+// ---------------------------------------------------------------- janela Editar (descrição, código do desenho, material item, PDF)
 
 interface PropsEditar {
   desenho: Desenho;
@@ -170,6 +173,7 @@ interface PropsEditar {
 function ModalEditarDesenho({ desenho: d, aoFechar, aoTrocar }: PropsEditar) {
   const avisos = useAvisos();
   const [codigo, setCodigo] = useState(d.codigo_desenho);
+  const [materialItem, setMaterialItem] = useState(d.material_item);
   const [descricao, setDescricao] = useState(d.descricao);
   const [pdf, setPdf] = useState<File | null>(null);
   const [atual, setAtual] = useState(d);
@@ -204,6 +208,7 @@ function ModalEditarDesenho({ desenho: d, aoFechar, aoTrocar }: PropsEditar) {
           codigo_desenho: codigo.trim(),
           peso: atual.peso,
           valor: atual.valor,
+          material_item: materialItem.trim(),
           ...(descricaoDoMega ? {} : { descricao: descricao.trim() }),
         },
       });
@@ -245,6 +250,9 @@ function ModalEditarDesenho({ desenho: d, aoFechar, aoTrocar }: PropsEditar) {
       >
         <input id="des-codigo" type="text" maxLength={120} className="mono" value={codigo} onChange={(e) => setCodigo(e.target.value)} />
       </Campo>
+      <Campo rotulo="Material item" para="des-material-item" dica="Código que sai na etiqueta de cada lote no PDF do envio a prestador.">
+        <input id="des-material-item" type="text" maxLength={40} className="mono" value={materialItem} onChange={(e) => setMaterialItem(e.target.value)} />
+      </Campo>
       <Campo
         rotulo={atual.tem_pdf ? 'Trocar o PDF do desenho' : 'PDF do desenho'}
         para="des-pdf"
@@ -273,6 +281,7 @@ function ModalNovoDesenho({ megaPronto, aoFechar, aoCriar }: PropsNovo) {
   const [codigo, setCodigo] = useState('');
   const [peso, setPeso] = useState('');
   const [valor, setValor] = useState('');
+  const [materialItem, setMaterialItem] = useState('');
   const [pdf, setPdf] = useState<File | null>(null);
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
@@ -309,6 +318,7 @@ function ModalNovoDesenho({ megaPronto, aoFechar, aoCriar }: PropsNovo) {
         codigo_desenho: codigo.trim(),
         peso: peso.trim(),
         valor: valor.trim(),
+        material_item: materialItem.trim(),
         descricao: consulta.mega ? '' : descricao.trim(),
         arquivo: pdf,
       });
@@ -383,6 +393,9 @@ function ModalNovoDesenho({ megaPronto, aoFechar, aoCriar }: PropsNovo) {
           <input id="novo-valor" type="text" inputMode="decimal" placeholder="0,00" value={valor} onChange={(e) => setValor(soNumero(e.target.value))} />
         </Campo>
       </div>
+      <Campo rotulo="Material item" para="novo-material-item" dica="Código que sai na etiqueta de cada lote no PDF do envio a prestador.">
+        <input id="novo-material-item" type="text" maxLength={40} className="mono" value={materialItem} onChange={(e) => setMaterialItem(e.target.value)} />
+      </Campo>
       <Campo rotulo="PDF do desenho" para="novo-pdf" dica="Pode anexar depois, pelo Editar da lista.">
         <input id="novo-pdf" type="file" accept="application/pdf,.pdf" onChange={(e) => setPdf(e.target.files?.[0] ?? null)} />
       </Campo>
@@ -439,6 +452,7 @@ export function SecaoDesenhos({ tela, aoMudarLista, recarregar, abrirItem }: Pro
       <p className="dica">
         A descrição vem do cadastro de produtos do Mega. Peso e valor são <strong>por peça</strong>: no envio para revestimento eles
         preenchem o envio: peso líquido = peso por peça × qtd liberada, peso bruto = peso líquido + 10%, e o valor vai por peça.
+        O material item (no Editar) sai na etiqueta de cada lote no PDF do envio a prestador.
         {tela.pode_editar && ' Digite na tabela e tecle Enter ou clique em Salvar.'}
       </p>
       {tela.pode_editar && tela.desenhos_da_pasta > 0 && (

@@ -293,13 +293,21 @@ def dados_envio(db: Session, envio: EnvioPrestador) -> dict:
     etapas = etapas_atuais(db, lotes)
     retornou = retornos(db, envio, lotes)
     padrao_cliente = parametros.ler(db, "cliente_nome_curto")
+    padrao_nome = parametros.ler(db, "cliente_nome")
+    coditens = {lote.id: lote.coditem or (cad[(lote.op or "").strip()].coditem if (lote.op or "").strip() in cad else "")
+                for lote in lotes}  # fmt: skip
+    desenhos = cadastro_desenhos.por_item(db, coditens.values())
     linhas = []
     for item, lote in itens:
         op = cad.get((lote.op or "").strip())
+        desenho = desenhos.get(coditens[lote.id].strip())
         linhas.append({
             "lote_id": lote.id, "op": lote.op, "tipo": lote.tipo, "numero": lote.numero, "qtd": lote.qtd or 0,
-            "coditem": lote.coditem or (op.coditem if op else ""),
+            "coditem": coditens[lote.id],
             "cliente": cliente_curto(db, op.cliente if op else "", padrao_cliente),
+            # Nome completo e "material item": só para a etiqueta do PDF (decisão de 09/12/2026)
+            "cliente_nome": ((op.cliente if op else "") or padrao_nome).strip(),
+            "material_item": desenho.material_item if desenho is not None else "",
             "descricao": descricao_curta(op.descricao if op else ""), "material": material(lote.tipo),
             "etapa_atual": etapas.get(lote.id, (0, ""))[1], "cancelado": lote.cancelado_em is not None,
             "qt_cp_tracao": item.qt_cp_tracao or 0, "qt_cp_impacto": item.qt_cp_impacto or 0,
@@ -753,7 +761,7 @@ def arquivo_foto(foto_id: int, db: Session = Depends(get_db), _: Contexto = Depe
 
 @rota.get("/envios/{envio_id}/pdf")
 def pdf(envio_id: int, db: Session = Depends(get_db), ctx: Contexto = Depends(EXPEDICAO)) -> Response:
-    """Comprovante interno do envio. Pode ir junto com o material: NUNCA cita o cliente final."""
+    """Comprovante interno do envio. Pode ir junto com o material: o cliente final só vai nas etiquetas do fim."""
     envio = _buscar_envio(db, envio_id)
     conteudo = pdf_envio(db, dados_envio(db, envio))
     auditar(db, ctx, "GERAR_PDF", "envio_prestador", envio.id, {"numero": envio.numero})

@@ -8,6 +8,7 @@ Regras:
 - Código do desenho com a revisão: digitado (vai na capa do databook e nos relatórios); o sistema sugere o que achar
   na descrição. O Mega nem sempre tem a revisão.
 - Peso (kg) e valor (R$) por peça: vazios = não cadastrados (nada é completado). Preenchem o envio para revestimento.
+- Material item: código digitado que sai na etiqueta de cada lote no PDF do envio a prestador (pedido de 09/12/2026).
 - PDF: anexado pela tela. O trocado continua guardado e o caminho antigo fica na auditoria: nada é apagado.
 - "Trazer para o cadastro": os PDFs da pasta do sistema antigo (recursos/desenhos) entram uma vez, com a descrição do
   Mega (sem o Mega, a do nome do arquivo, origem "pasta") e o código do desenho achado no nome do arquivo.
@@ -77,11 +78,15 @@ def _valor(texto):
     return cadastro_desenhos.ler_numero(texto, "Valor por peça", 2, cadastro_desenhos.LIMITE_VALOR)
 
 
+def _material_item(texto: str | None) -> str:
+    return limpar_texto(texto or "").strip()[:40]
+
+
 def _estado(d: Desenho) -> dict:
     """O que vai para a auditoria (antes e depois)."""
     return {"descricao": d.descricao, "origem_descricao": d.origem_descricao, "codigo_desenho": d.codigo_desenho,
             "arquivo": d.arquivo, "peso": cadastro_desenhos.texto_numero(d.peso),
-            "valor": cadastro_desenhos.texto_numero(d.valor)}  # fmt: skip
+            "valor": cadastro_desenhos.texto_numero(d.valor), "material_item": d.material_item}  # fmt: skip
 
 
 def _para_tela(db: Session, d: Desenho) -> dict:
@@ -115,6 +120,7 @@ def criar(
     codigo_desenho: str = Form(""),
     peso: str = Form(""),
     valor: str = Form(""),
+    material_item: str = Form(""),
     descricao: str = Form(""),
     arquivo: UploadFile | None = File(None),
     ctx: Contexto = Depends(GRAVAR),
@@ -141,6 +147,7 @@ def criar(
     desenho = Desenho(
         coditem=coditem, descricao=texto, origem_descricao=origem, descricao_lida_em=lida_em,
         codigo_desenho=limpar_texto(codigo_desenho or "").strip()[:120], peso=numero_peso, valor=numero_valor,
+        material_item=_material_item(material_item),
         criado_em=agora, criado_por=ctx.usuario.nome, alterado_em=agora, alterado_por=ctx.usuario.nome,
     )  # fmt: skip
     if arquivo is not None and arquivo.filename:
@@ -157,6 +164,7 @@ class DesenhoEntrada(BaseModel):
     codigo_desenho: str = Field("", max_length=120)
     peso: str | float | None = None
     valor: str | float | None = None
+    material_item: str | None = Field(None, max_length=40)  # None: não muda
     # Só para descrição digitada (Mega fora do ar) ou trazida do nome do arquivo; a do Mega muda no Mega
     descricao: str | None = Field(None, max_length=300)
 
@@ -176,6 +184,8 @@ def alterar(coditem: str, corpo: DesenhoEntrada, ctx: Contexto = Depends(GRAVAR)
             desenho.descricao, desenho.origem_descricao = nova, "manual"
     desenho.codigo_desenho = limpar_texto(corpo.codigo_desenho or "").strip()[:120]
     desenho.peso, desenho.valor = numero_peso, numero_valor
+    if corpo.material_item is not None:
+        desenho.material_item = _material_item(corpo.material_item)
     detalhes = diferencas(antes, _estado(desenho))
     if detalhes:
         _marcar_alteracao(desenho, ctx)

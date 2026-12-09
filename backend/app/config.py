@@ -37,9 +37,17 @@ class Config(BaseSettings):
     mega_filial: int = 3  # filial de Itu no Mega
     mega_ops_desde: date = date(2024, 1, 1)  # OPs abertas antes disso não são lidas
 
-    # Leitura da foto do RIP-35 escrito à mão (app/leitura_foto.py). Vazia: a leitura fica desligada.
+    # Leitura da foto do RIP-35 escrito à mão (app/leitura_foto.py). Sem as credenciais do provedor escolhido,
+    # a leitura fica desligada e a tela só aceita digitação.
+    leitura_foto_provedor: str = "anthropic"  # anthropic (API direta) | bedrock (Amazon Bedrock)
+    leitura_foto_modelo: str = ""  # vazio: o Claude Opus 5.5 com o nome que o provedor usa
     anthropic_api_key: str = ""
-    leitura_foto_modelo: str = "claude-opus-5-5"
+    # Amazon Bedrock: região e as chaves de um usuário IAM só com permissão de inferência no Bedrock
+    # (ou uma chave de API do Bedrock em AWS_BEARER_TOKEN_BEDROCK).
+    aws_region: str = ""
+    aws_access_key_id: str = ""
+    aws_secret_access_key: str = ""
+    aws_bearer_token_bedrock: str = ""
 
     @property
     def producao(self) -> bool:

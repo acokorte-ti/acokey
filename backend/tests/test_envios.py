@@ -13,6 +13,7 @@ from app import parametros
 from app.api_envios import envios_sem_retorno
 from app.config import agora_local
 from app.models import Auditoria, EnvioPrestador, EnvioPrestadorFoto, EspecificacaoTipo, Evento, OrdemProducao, Prestador, Registro
+from app.pdf_expedicao import ensaio_da_etiqueta
 
 ANO = agora_local().year
 HOJE = agora_local().date()
@@ -265,8 +266,9 @@ def test_fotos_entram_saem_com_motivo_e_aparecem_no_pdf(cliente, admin, db, past
     assert removida.removido_motivo == "Foto tremida" and (pasta_arquivos / removida.arquivo).is_file()  # o arquivo fica
 
 
-def test_pdf_do_envio_nunca_cita_o_cliente(cliente, admin, db):
+def test_pdf_do_envio_so_cita_o_cliente_na_etiqueta_do_lote(cliente, admin, db):
     lote = _base(db)
+    desenho_exemplo(db, "123456", material_item="99001")
     parametros.gravar(db, "cliente_nome", "CLIENTE EXEMPLO", "admin")
     parametros.gravar(db, "cliente_nome_curto", "EXEMPLO", "admin")
     parametros.gravar(db, "especificacao_codigo", "ESP-0001 rev.1", "admin")
@@ -280,7 +282,13 @@ def test_pdf_do_envio_nunca_cita_o_cliente(cliente, admin, db):
                      "CP Tração", "CP Impacto Charpy", "517–655 MPa", "ASTM A370", "ASTM E23", "Recebido pelo prestador",
                      "AçoKorte Indústria Metalúrgica e Comércio", "Natureza do envio"):  # fmt: skip
         assert esperado in texto, esperado
-    assert "CLIENTE" not in texto and "EXEMPLO LTDA" not in texto
+    # O corpo do comprovante não cita o cliente final; a etiqueta de cada lote, no fim, cita (decisão de 09/12/2026)
+    corpo, etiquetas = " ".join(texto.split()).split("Etiquetas de identificação (1)")
+    assert "CLIENTE" not in corpo and "EXEMPLO LTDA" not in corpo
+    for esperado in ("Cliente: CLIENTE EXEMPLO LTDA", "Lote Trat. Térmico: 26-4-900001 (72 Peças)", "Qde. Lote: 72 Peças",
+                     "Cód. Item: 123456", "Produto: PIN 18", "Material Item: 99001", "MATERIAL: SC 4330",
+                     "ENSAIO: TRAÇÃO + CHARPY"):  # fmt: skip
+        assert esperado in etiquetas, esperado
     assert db.scalar(select(Auditoria).where(Auditoria.acao == "GERAR_PDF")) is not None
 
 
@@ -461,3 +469,9 @@ def test_revestimento_traz_peso_e_valor_do_cadastro_de_desenhos_e_o_pdf_mostra_o
         texto = "\n".join(p.get_text() for p in documento)
     for esperado in ("Valor unit.", "R$ 12,50", "16,92 kg", "18,612 kg"):
         assert esperado in texto, esperado
+
+
+def test_ensaio_da_etiqueta_vem_do_tipo_de_servico():
+    assert [ensaio_da_etiqueta(t) for t in ("NDT - líquido penetrante", "Ensaio de tração", "Ensaio Charpy",
+                                            "Ensaio de tração + Charpy", "Revestimento oxidação negra", "")] == [
+        "LÍQUIDO PENETRANTE", "TRAÇÃO", "CHARPY", "TRAÇÃO + CHARPY", "REVESTIMENTO OXIDAÇÃO NEGRA", "—"]  # fmt: skip

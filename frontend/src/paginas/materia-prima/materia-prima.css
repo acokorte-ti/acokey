@@ -285,3 +285,91 @@
   font-size: 13px;
   overflow-wrap: break-word;
 }
+
+/* ---- certificado de composição química (conferido ao anexar) */
+
+.mp-cert-escolha {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--borda-suave);
+  border-radius: 8px;
+}
+
+.mp-cert-escolha legend {
+  padding: 0 4px;
+  font-weight: 600;
+}
+
+.mp-cert-opcao {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+
+.mp-cert {
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid var(--borda-suave);
+  border-radius: 8px;
+}
+
+.mp-cert h3 {
+  margin: 0 0 4px;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.mp-cert-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 8px 0;
+}
+
+.mp-cert-tabela {
+  width: auto;
+  margin: 8px 0;
+}
+
+/* o seletor com input ganha do "input[type=text] { width: 100% }" geral */
+.mp-cert-tabela input.mp-cert-elemento {
+  width: 64px;
+}
+
+.mp-cert-tabela input.mp-cert-numero {
+  width: 92px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* campo que a IA não leu: em branco e em vermelho até a pessoa digitar */
+.mp-cert-nao-lido {
+  border: 2px solid var(--erro) !important;
+  background: var(--erro-fundo) !important;
+}
+
+.mp-cert-nao-lido::placeholder {
+  color: var(--erro);
+  font-weight: 700;
+  opacity: 1;
+}
+
+.mp-cert-pendencias {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.mp-cert-gravado {
+  flex-basis: 100%;
+  font-size: 13px;
+}
+
+.mp-cert-gravado summary {
+  cursor: pointer;
+  color: var(--ok);
+}

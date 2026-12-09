@@ -2,12 +2,14 @@
 
 Mesma estrutura, textos e cálculos do sistema antigo (legado/app.py: _gerar_pdf_envio_prestador e _gerar_pdf_of).
 Regras que não podem quebrar:
-- O comprovante do envio pode sair junto com o material: NUNCA cita o cliente final (nem pelo parâmetro). O
+- O comprovante do envio pode sair junto com o material. O corpo dele não cita o cliente final; a exceção é a
+  etiqueta de cada lote no fim da página (cliente, lote, item, material e ensaio), por decisão de 09/12/2026. O
   código da especificação vem do parâmetro `especificacao_codigo`.
 - A OF é documento INTERNO: cita o cliente (o digitado na OF ou, sem ele, o parâmetro `cliente_nome`).
 - Toda tabela da página tem a mesma largura total (LARGURA_UTIL = 186 mm).
 """
 import io
+import re
 from datetime import date, datetime
 from xml.sax.saxutils import escape
 
@@ -17,7 +19,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.pdfbase.pdfmetrics import registerFontFamily
-from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import Image, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 from sqlalchemy.orm import Session
 
 from app import parametros
@@ -296,8 +298,61 @@ def _fotos(db: Session, e: _Estilos, dados: dict) -> list:
     return [Paragraph(f"<b>{_t(dados['rotulo_fotos'])}</b>", e.secao), tabela, Spacer(1, 2 * mm)]
 
 
+def ensaio_da_etiqueta(tipo_servico: str) -> str:
+    """'NDT - líquido penetrante' -> 'LÍQUIDO PENETRANTE'; 'Ensaio de tração + Charpy' -> 'TRAÇÃO + CHARPY'."""
+    texto = re.sub(r"^\s*(NDT\s*-\s*|Ensaio\s+(de\s+)?)", "", tipo_servico or "", flags=re.IGNORECASE).strip()
+    return texto.upper() or "—"
+
+
+def _etiqueta(e: _Estilos, item: dict, ensaio: str, referencia: date | None) -> Table:
+    """Etiqueta de um lote, no modelo da que a fábrica cola no material (logo à direita e os dados em linhas)."""
+    def linha(rotulo: str, valor) -> Paragraph:
+        return Paragraph(f"{rotulo}: <b>{_t(valor or '—')}</b>", e.valor)
+
+    qtd = item["qt_liberar"] or item["qtd"]
+    item_e_qtd = Paragraph(f"Qde. Lote: <b>{_t(qtd)} Peças</b>&nbsp;&nbsp;&nbsp;Cód. Item: <b>{_t(item['coditem'] or '—')}</b>",
+                           e.valor)  # fmt: skip
+    conteudo = [
+        linha("Cliente", item.get("cliente_nome")),
+        linha("Lote Trat. Térmico", lote_com_qtd(item["numero"], item["qtd"], referencia)),
+        item_e_qtd,
+        linha("Produto", item["descricao"]),
+        linha("Material Item", item.get("material_item")),
+        linha("MATERIAL", item["material"]),
+        linha("ENSAIO", ensaio),
+    ]
+    logo = Image(str(LOGO), width=24 * mm, height=8 * mm, kind="proportional") if LOGO.is_file() else ""
+    topo = Table([["", logo]], colWidths=[59 * mm, 26 * mm])
+    topo.setStyle(TableStyle([("ALIGN", (1, 0), (1, 0), "RIGHT"), ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                              ("RIGHTPADDING", (0, 0), (-1, -1), 0), ("TOPPADDING", (0, 0), (-1, -1), 0),
+                              ("BOTTOMPADDING", (0, 0), (-1, -1), 1)]))  # fmt: skip
+    caixa = Table([[[topo, *conteudo]]], colWidths=[91 * mm])
+    caixa.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.8, colors.black), ("LEFTPADDING", (0, 0), (-1, -1), 3 * mm),
+                               ("RIGHTPADDING", (0, 0), (-1, -1), 3 * mm), ("TOPPADDING", (0, 0), (-1, -1), 2 * mm),
+                               ("BOTTOMPADDING", (0, 0), (-1, -1), 2 * mm)]))  # fmt: skip
+    return caixa
+
+
+def _etiquetas(e: _Estilos, dados: dict) -> list:
+    """Uma etiqueta por lote, duas por linha (91 mm + 4 mm de respiro + 91 mm = 186 mm)."""
+    ensaio = ensaio_da_etiqueta(dados["tipo_servico"])
+    referencia = dados.get("data_emissao") or (dados["criado_em"].date() if dados.get("criado_em") else None)
+    caixas = [_etiqueta(e, item, ensaio, referencia) for item in dados["itens"]]
+    if not caixas:
+        return []
+    linhas = [[caixas[i], "", caixas[i + 1] if i + 1 < len(caixas) else ""] for i in range(0, len(caixas), 2)]
+    grade = Table(linhas, colWidths=[91 * mm, 4 * mm, 91 * mm])
+    grade.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                               ("RIGHTPADDING", (0, 0), (-1, -1), 0), ("TOPPADDING", (0, 0), (-1, -1), 0),
+                               ("BOTTOMPADDING", (0, 0), (-1, -1), 3 * mm)]))  # fmt: skip
+    titulo = Paragraph(f"<b>Etiquetas de identificação ({len(caixas)})</b>  <font size='7' color='#555555'>— uma por lote, "
+                       "para acompanhar o material</font>", e.secao)  # fmt: skip
+    return [KeepTogether([titulo, Spacer(1, 1 * mm), grade])] if len(caixas) <= 2 else [titulo, Spacer(1, 1 * mm), grade]
+
+
 def pdf_envio(db: Session, dados: dict) -> bytes:
-    """Comprovante interno do envio (não substitui a solicitação no modelo oficial do prestador). Sem o cliente final."""
+    """Comprovante interno do envio (não substitui a solicitação no modelo oficial do prestador). O cliente final só
+    aparece nas etiquetas do fim (decisão de 09/12/2026)."""
     e = _Estilos()
     razao = parametros.ler(db, "empresa_razao_social")
     saida, doc = _documento(f"Envio {dados['numero']}", razao)
@@ -334,7 +389,7 @@ def pdf_envio(db: Session, dados: dict) -> bytes:
     ]], colWidths=[LARGURA_UTIL / 2] * 2)  # fmt: skip
     assinaturas.setStyle(TableStyle([("LEFTPADDING", (0, 0), (-1, -1), 6), ("RIGHTPADDING", (0, 0), (-1, -1), 6),
                                      ("VALIGN", (0, 0), (-1, -1), "TOP")]))  # fmt: skip
-    st += [assinaturas, Spacer(1, 2 * mm),
+    st += [assinaturas, Spacer(1, 6 * mm), *_etiquetas(e, dados), Spacer(1, 2 * mm),
            Paragraph("Este comprovante é um registro interno da AçoKorte para rastreabilidade do envio. Não substitui a "
                      "solicitação formal do laboratório/revestedor, que é preenchida e enviada no modelo oficial do "
                      "prestador.", e.nota)]  # fmt: skip

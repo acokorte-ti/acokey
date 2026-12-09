@@ -236,7 +236,7 @@ docker compose exec api python -m app.admin desbloquear LOGIN
 docker compose exec api python -m app.admin senha-provisoria LOGIN
 ```
 
-## Leitura da foto do RIP-35 (IA da Anthropic)
+## Leitura por IA: foto do RIP-35 e certificado químico (Claude, pela Anthropic ou pelo Amazon Bedrock)
 
 No Relatório de Dureza, "Preencher pela foto da folha" lê a tabela escrita à mão no RIP-35 de papel (foto JPG/PNG
 ou PDF digitalizado, até 3 páginas) e preenche o Nº da peça e as 5 leituras de cada linha. O que o modelo não lê
@@ -244,7 +244,34 @@ com certeza volta em branco e em vermelho para a pessoa digitar: nada é "adivin
 enviada (para não puxar a leitura para dentro da faixa). A foto vira anexo interno da etapa (fora do databook) ao
 salvar o relatório. Código e regras: `backend/app/leitura_foto.py`.
 
-A foto **sai da empresa** (vai para a API da Anthropic; o cabeçalho do papel tem o nome do cliente), decisão tomada
-com a Qualidade. Ligar: `ANTHROPIC_API_KEY=...` no `.env` do servidor (chave criada no console da Anthropic, com
-limite de gasto) e `docker compose up -d api`. Sem a chave, o bloco aparece como desligado e a tabela é digitada.
+A foto **sai da empresa** (vai para o Claude; o cabeçalho do papel tem o nome do cliente), decisão tomada com a
+Qualidade. O provedor é escolhido no `.env` do servidor (`LEITURA_FOTO_PROVEDOR`), depois `docker compose up -d api`:
+
+- `anthropic` (padrão): `ANTHROPIC_API_KEY=...`, chave criada no Console da Anthropic, com limite de gasto. Se o
+  modelo recusar a foto, a API tenta outro modelo na mesma chamada.
+- `bedrock`: `AWS_REGION` e as chaves (`AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`) de um usuário IAM só com
+  permissão de inferência no Bedrock, ou uma chave de API do Bedrock em `AWS_BEARER_TOKEN_BEDROCK`. Antes, liberar o
+  Claude Opus 5.5 no console do Bedrock (acesso aos modelos). Em `sa-east-1` o Claude roda pelo endpoint global (o
+  pedido pode ser atendido em outra região). O Bedrock não tem a troca de modelo no servidor: se recusar, a pessoa
+  digita.
+
+`LEITURA_FOTO_MODELO` troca o modelo (vazio: Claude Opus 5.5 com o nome de cada provedor). Sem as credenciais do
+provedor escolhido, o bloco aparece como desligado e a tabela é digitada.
 Cada leitura fica na auditoria (`LER_FOTO`, com o lote e quantos campos não foram lidos).
+
+O mesmo provedor lê o **certificado de composição química** da matéria-prima (abaixo): o botão "Ler o certificado
+e preencher" aparece quando as credenciais estão no `.env`. Auditoria: `LER_CERTIFICADO`.
+
+## Certificado químico da corrida e etiqueta do envio (pedido da Qualidade, 09/12/2026)
+
+**Matéria-prima:** a corrida precisa de pelo menos 2 documentos anexados, e um deles é o certificado de composição
+química. Ao anexar, a pessoa marca qual arquivo é o certificado e confere a tabela Elemento / Mín. / Máx. / Resultado
+(preenchida pela IA ou digitada). Se algum resultado estiver fora do Mín./Máx. impresso no próprio certificado, ou
+faltar documento, nada é anexado. Os limites vêm sempre do certificado (nada é completado pelo sistema); o servidor
+refaz a conta (`backend/app/certificado_quimico.py`) e grava a tabela conferida no anexo (`composicao`). Corrida
+antiga sem certificado conferido: para anexar mais documentos, mande o certificado junto.
+
+**Envio a prestador:** o PDF ganhou, abaixo das assinaturas, uma etiqueta por lote (cliente, lote do TT com a
+quantidade, qtd liberada, código do item, produto, material item, material e ensaio). O corpo do comprovante
+continua sem o cliente final; a etiqueta cita, por decisão da Qualidade. O cliente vem da OP (ou do parâmetro
+`cliente_nome`) e o "Material item" é digitado no cadastro de desenhos (Editar do desenho).

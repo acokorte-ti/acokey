@@ -12,6 +12,7 @@ import { useSessao } from '../../lib/sessao';
 import { enterVaiParaProximo } from '../../lib/teclado';
 import { useCarga } from '../../lib/useCarga';
 import { porcento, tomRefugo, tomRetrabalho, tomSaldo, type Tom } from './calculos';
+import { ConferenciaCertificado, linhasIniciais, paraEnvio, problemas, TabelaConferida, type LinhaComposicao } from './CertificadoQuimico';
 import { formularioDe, ModalCorrida } from './FormCorrida';
 import { SeloCarimbado, SeloStatusCorrida } from './ListaCorridas';
 import { ModalMotivo } from './ModalMotivo';
@@ -335,6 +336,9 @@ export function DetalheCorrida() {
   const [erroJanela, setErroJanela] = useState<string | null>(null);
   const [arquivos, setArquivos] = useState<File[]>([]);
   const [anexando, setAnexando] = useState(false);
+  // Certificado de composição química entre os arquivos escolhidos e a tabela conferida dele
+  const [certificado, setCertificado] = useState<File | null>(null);
+  const [composicao, setComposicao] = useState<LinhaComposicao[]>(linhasIniciais);
   const [carimbo, setCarimbo] = useState<RespostaCarimbo | null>(null);
   const [loteCriado, setLoteCriado] = useState<RespostaLoteCriado | null>(null);
 
@@ -378,16 +382,47 @@ export function DetalheCorrida() {
     }
   }
 
+  // Pedido da Qualidade (09/12/2026): pelo menos 2 documentos e o certificado químico conferido
+  const indiceCertificado = certificado ? arquivos.indexOf(certificado) : -1;
+  const pendencias: string[] = [];
+  const faltamDocumentos = d.minimo_documentos - d.anexos.length - arquivos.length;
+  if (arquivos.length > 0 && faltamDocumentos > 0) {
+    pendencias.push(
+      `A corrida precisa de pelo menos ${d.minimo_documentos} documentos: escolha mais ${faltamDocumentos} arquivo${faltamDocumentos > 1 ? 's' : ''} (o certificado de composição química e o outro documento).`,
+    );
+  }
+  if (arquivos.length > 0 && !d.tem_certificado && indiceCertificado < 0) {
+    pendencias.push('Marque qual dos arquivos é o certificado de composição química.');
+  }
+  const problemasCertificado = indiceCertificado >= 0 ? problemas(composicao) : [];
+
+  function trocarArquivos(novos: File[]) {
+    setArquivos(novos);
+    if (certificado && !novos.includes(certificado)) setCertificado(null);
+  }
+
+  function marcarCertificado(arquivo: File | null) {
+    if (arquivo !== certificado) setComposicao(linhasIniciais());
+    setCertificado(arquivo);
+  }
+
   async function anexar() {
     if (arquivos.length === 0) {
       avisos.erro('Escolha um ou mais arquivos.');
       return;
     }
+    if (pendencias.length > 0 || problemasCertificado.length > 0) {
+      avisos.erro([...pendencias, ...problemasCertificado.map((p) => `Certificado químico: ${p}.`)].join(' '));
+      return;
+    }
     setAnexando(true);
     try {
-      const r = await enviarArquivos<RespostaMensagem>(`/materia-prima/${c.id}/anexos`, { arquivos });
+      const campos = indiceCertificado >= 0 ? { arquivos, certificado: indiceCertificado, composicao: paraEnvio(composicao) } : { arquivos };
+      const r = await enviarArquivos<RespostaMensagem>(`/materia-prima/${c.id}/anexos`, campos);
       avisos.sucesso(r.mensagem);
       setArquivos([]);
+      setCertificado(null);
+      setComposicao(linhasIniciais());
       detalhe.recarregar();
     } catch (falha) {
       avisos.erro(mensagemDeErro(falha));
@@ -484,6 +519,11 @@ export function DetalheCorrida() {
 
       <section className="cartao" aria-labelledby="mp-titulo-anexos">
         <h2 id="mp-titulo-anexos">Documentos anexados (certificado químico, laudos)</h2>
+        <p className="dica">
+          A corrida precisa de pelo menos {d.minimo_documentos} documentos, e um deles é o certificado de composição química: cada
+          resultado tem de estar entre o Mín. e o Máx. do próprio certificado.
+          {d.tem_certificado ? ' O certificado desta corrida já foi conferido.' : ''}
+        </p>
         {d.anexos.length === 0 ? (
           <p className="dica">Nenhum anexo.</p>
         ) : (
@@ -497,6 +537,7 @@ export function DetalheCorrida() {
                   </a>
                   <span className="registro-meta">{dataHoraLocal(a.quando)}</span>
                   {a.carimbado && <SeloCarimbado />}
+                  {a.composicao && <span className="selo selo-ok mp-selo-carimbado">Certificado químico conferido</span>}
                 </div>
                 <span className="acoes-linha">
                   {pode.aprovador && a.pdf && !a.carimbado && c.status !== 'reprovada' && (
@@ -509,6 +550,7 @@ export function DetalheCorrida() {
                     Remover
                   </button>
                 </span>
+                {a.composicao && <TabelaConferida elementos={a.composicao} />}
               </li>
             ))}
           </ul>
@@ -516,10 +558,48 @@ export function DetalheCorrida() {
         {c.status === 'reprovada' && d.anexos.some((a) => a.pdf && !a.carimbado) && (
           <p className="dica">Corrida reprovada: para carimbar o certificado, reabra a decisão antes.</p>
         )}
-        <EnvioArquivos arquivos={arquivos} aoMudar={setArquivos} aceita=".pdf,.jpg,.jpeg,.png" rotulo="Anexar documentos"
+        <EnvioArquivos arquivos={arquivos} aoMudar={trocarArquivos} aceita=".pdf,.jpg,.jpeg,.png" rotulo="Anexar documentos"
           dica="PDF, JPG ou PNG, até 25 MB cada. Dá para escolher vários de uma vez." desabilitado={anexando} />
         {arquivos.length > 0 && (
-          <button type="button" className="botao botao-primario" onClick={() => void anexar()} disabled={anexando}>
+          <fieldset className="mp-cert-escolha" disabled={anexando}>
+            <legend>
+              Qual destes é o certificado de composição química?
+              {d.tem_certificado && <span className="sub-linha"> (opcional: a corrida já tem um conferido)</span>}
+            </legend>
+            {arquivos.map((arquivo, i) => (
+              <label key={`${arquivo.name}-${i}`} className="mp-cert-opcao">
+                <input type="radio" name="mp-certificado" checked={certificado === arquivo} onChange={() => marcarCertificado(arquivo)} />
+                {arquivo.name}
+              </label>
+            ))}
+            {d.tem_certificado && (
+              <label className="mp-cert-opcao">
+                <input type="radio" name="mp-certificado" checked={certificado === null} onChange={() => marcarCertificado(null)} />
+                Nenhum (são outros documentos)
+              </label>
+            )}
+          </fieldset>
+        )}
+        {certificado && indiceCertificado >= 0 && (
+          <ConferenciaCertificado corridaId={c.id} arquivo={certificado} leituraLigada={d.leitura_ia} linhas={composicao}
+            aoMudar={setComposicao} desabilitado={anexando} />
+        )}
+        {arquivos.length > 0 && (pendencias.length > 0 || problemasCertificado.length > 0) && (
+          <Faixa tipo="alerta" papel="status">
+            <strong>Ainda não dá para anexar:</strong>
+            <ul className="mp-cert-pendencias">
+              {pendencias.map((p) => (
+                <li key={p}>{p}</li>
+              ))}
+              {problemasCertificado.map((p) => (
+                <li key={p}>Certificado químico: {p}.</li>
+              ))}
+            </ul>
+          </Faixa>
+        )}
+        {arquivos.length > 0 && (
+          <button type="button" className="botao botao-primario" onClick={() => void anexar()}
+            disabled={anexando || pendencias.length > 0 || problemasCertificado.length > 0}>
             {anexando ? 'Enviando…' : `Anexar ${arquivos.length} arquivo(s)`}
           </button>
         )}

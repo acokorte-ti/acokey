@@ -37,6 +37,8 @@ export interface Desenho {
   /** Por peça, com ponto ("0.235"); vazio = não cadastrado. */
   peso: string;
   valor: string;
+  /** Código que sai na etiqueta de cada lote no PDF do envio a prestador ("Material Item"). */
+  material_item: string;
   n_cotas: number;
   alterado_em: string | null;
   alterado_por: string;

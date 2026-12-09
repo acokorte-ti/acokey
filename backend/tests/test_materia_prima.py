@@ -1,5 +1,6 @@
 """Matéria-prima: corridas, saldo, certificados, decisão, carimbo APROVADO e lotes da corrida. Só dados fictícios."""
 import io
+import json
 
 import pymupdf
 import pytest
@@ -7,6 +8,7 @@ from conftest import lote_exemplo
 from PIL import Image
 from sqlalchemy import select
 
+from app import certificado_quimico, leitura_foto
 from app.carimbo import ErroCarimbo, carimbar_pdf
 from app.models import Anexo, Auditoria, Evento, Lote, MateriaPrima, MateriaPrimaAnexo, OrdemProducao, Usuario
 
@@ -15,6 +17,13 @@ CORRIDA = {
     "data_recebimento": "2026-11-20", "qt_fund": 220, "qt_real": 200, "qt_ok": 180, "qt_rej": 12, "qt_retrab": 8,
     "qt_cp_tt": 4, "observacoes": "",
 }  # fmt: skip
+# Faixas fictícias (não são de nenhuma especificação real)
+COMPOSICAO_OK = [
+    {"elemento": "C", "minimo": "0,10", "maximo": "0,20", "resultado": "0,15"},
+    {"elemento": "Mn", "minimo": "1,00", "maximo": "2,00", "resultado": "1,500"},
+    {"elemento": "P", "minimo": "-", "maximo": "0,050", "resultado": "0,010"},
+    {"elemento": "Cu", "minimo": "-", "maximo": "-", "resultado": "-"},
+]
 
 
 def _pdf(paginas: int = 2, texto: str = "Certificado de teste") -> bytes:
@@ -52,10 +61,25 @@ def _lancar(cliente, csrf, **mudancas) -> int:
     return r.json()["id"]
 
 
+def _enviar(cliente, csrf, mp_id, arquivos, certificado=None, composicao=None):
+    dados = {}
+    if certificado is not None:
+        dados["certificado"] = str(certificado)
+    if composicao is not None:
+        dados["composicao"] = json.dumps(composicao)
+    return cliente.post(f"/api/materia-prima/{mp_id}/anexos", files=[("arquivos", a) for a in arquivos], data=dados,
+                        headers={"X-CSRF-Token": csrf})  # fmt: skip
+
+
 def _anexar(cliente, csrf, mp_id, nome="Certificado M999.pdf", conteudo=None, tipo="application/pdf"):
+    """Anexa um arquivo. Corrida ainda sem documentos: ele vai como o certificado químico conferido, junto com um
+    laudo, porque a corrida precisa de 2 documentos."""
     conteudo = _pdf() if conteudo is None else conteudo
-    r = cliente.post(f"/api/materia-prima/{mp_id}/anexos", files=[("arquivos", (nome, conteudo, tipo))],
-                     headers={"X-CSRF-Token": csrf})  # fmt: skip
+    vazia = not cliente.get(f"/api/materia-prima/{mp_id}").json()["anexos"]
+    arquivos = [(nome, conteudo, tipo)]
+    if vazia:
+        arquivos.append(("Laudo de recebimento.pdf", _pdf(1, "Laudo"), "application/pdf"))
+    r = _enviar(cliente, csrf, mp_id, arquivos, **({"certificado": 0, "composicao": COMPOSICAO_OK} if vazia else {}))
     assert r.status_code == 201, r.text
     detalhe = cliente.get(f"/api/materia-prima/{mp_id}").json()
     return next(a["id"] for a in detalhe["anexos"] if a["nome"] == nome)
@@ -141,7 +165,7 @@ def test_anexar_e_remover_certificado(qualidade, db, pasta_arquivos):
     assert anexo.removido_por == "Fulano de Tal" and anexo.removido_motivo == "arquivo errado"
     assert (pasta_arquivos / anexo.arquivo).is_file()  # nada é apagado do disco
     nomes = [a["nome"] for a in cli.get(f"/api/materia-prima/{mp_id}").json()["anexos"]]
-    assert nomes == ["foto.png"]
+    assert nomes == ["foto.png", "Laudo de recebimento.pdf"]
     assert db.scalar(select(Auditoria).where(Auditoria.acao == "REMOVER", Auditoria.entidade == "anexo_mp"))
 
 
@@ -239,7 +263,8 @@ def test_carimbar_aprova_e_propaga_para_os_lotes(qualidade, aprovador, db, pasta
     db.expire_all()
     assert db.get(MateriaPrimaAnexo, resposta["anexo_id"]).removido_em is not None
     ativos = [a for a in db.scalars(select(Anexo).where(Anexo.lote_id == lote_novo, Anexo.removido_em.is_(None)))]
-    assert sorted(a.nome for a in ativos) == ["Certificado M999_APROVADO.pdf", "Laudo dimensional.pdf", "foto.png"]
+    assert sorted(a.nome for a in ativos) == ["Certificado M999_APROVADO.pdf", "Laudo de recebimento.pdf", "Laudo dimensional.pdf",
+                                              "foto.png"]  # fmt: skip
     lista = cli.get("/api/materia-prima").json()["itens"]
     assert lista[0]["tem_carimbado"] is True
     assert outro_id
@@ -288,7 +313,7 @@ def test_criar_lote_a_partir_da_corrida(qualidade, aprovador, db):
     lote = db.get(Lote, r.json()["lote_id"])
     assert (lote.materia_prima_id, lote.corrida, lote.coditem, lote.tipo) == (mp_id, "M999/26", "12345", "PIN")
     nomes = [a.nome for a in db.scalars(select(Anexo).where(Anexo.lote_id == lote.id, Anexo.etapa == "receb_mp"))]
-    assert nomes == ["Certificado M999_APROVADO.pdf"]  # o original já tem versão carimbada: vai só ela
+    assert sorted(nomes) == ["Certificado M999_APROVADO.pdf", "Laudo de recebimento.pdf"]  # o original carimbado: vai só a versão carimbada
     eventos = list(db.scalars(select(Evento.texto).where(Evento.lote_id == lote.id).order_by(Evento.id)))
     assert eventos[0] == "Lote criado a partir da corrida M999/26 (NF 123456)" and "automaticamente" in eventos[1]
     assert cli.get(f"/api/materia-prima/{mp_id}").json()["corrida"]["qt_saldo"] == 0
@@ -388,6 +413,101 @@ def test_sem_modulo_qualidade_nada_e_gravado(como, qualidade, db):
     r = pcp.post(f"/api/materia-prima/{mp_id}/anexos", files=[("arquivos", ("a.pdf", _pdf(), "application/pdf"))],
                  headers={"X-CSRF-Token": csrf_pcp})  # fmt: skip
     assert r.status_code == 403
+    r = pcp.post(f"/api/materia-prima/{mp_id}/certificado/ler", files={"arquivo": ("a.pdf", _pdf(), "application/pdf")},
+                 headers={"X-CSRF-Token": csrf_pcp})  # fmt: skip
+    assert r.status_code == 403
     assert pcp.get(f"/api/materia-prima/anexos/{anexo_id}/arquivo").status_code == 403
     gravado = select(Auditoria).where(Auditoria.login == "usuario2", Auditoria.acao.not_in(["LOGIN", "TROCAR_SENHA"]))
     assert db.scalar(gravado) is None
+
+
+# ---------------------------------------------------------------- 2 documentos e o certificado químico conferido
+
+
+def test_anexos_exigem_dois_documentos_e_o_certificado_quimico_dentro_da_faixa(qualidade, db, pasta_arquivos):
+    cli, csrf = qualidade
+    mp_id = _lancar(cli, csrf)
+    cert = ("Certificado M999.pdf", _pdf(), "application/pdf")
+    laudo = ("Laudo.pdf", _pdf(1, "Laudo"), "application/pdf")
+    # Um só documento: não deixa enviar
+    r = _enviar(cli, csrf, mp_id, [cert], certificado=0, composicao=COMPOSICAO_OK)
+    assert r.status_code == 422 and "pelo menos 2 documentos" in r.json()["detail"]
+    # Dois, sem dizer qual é o certificado
+    r = _enviar(cli, csrf, mp_id, [cert, laudo])
+    assert r.status_code == 422 and "certificado de composição química" in r.json()["detail"]
+    assert _enviar(cli, csrf, mp_id, [cert, laudo], certificado=5, composicao=COMPOSICAO_OK).status_code == 422
+    # Resultado fora da faixa (acima e abaixo) ou faltando: recusa e não grava nada
+    fora = [dict(COMPOSICAO_OK[0], resultado="0,25"), dict(COMPOSICAO_OK[1], resultado="0,90"),
+            dict(COMPOSICAO_OK[2], resultado="")]  # fmt: skip
+    r = _enviar(cli, csrf, mp_id, [cert, laudo], certificado=0, composicao=fora)
+    detalhe = r.json()["detail"]
+    assert r.status_code == 422 and "%C: resultado 0,25 acima do máximo 0,20" in detalhe
+    assert "%Mn: resultado 0,90 abaixo do mínimo 1,00" in detalhe and "%P: falta o resultado" in detalhe
+    assert _enviar(cli, csrf, mp_id, [cert, laudo], certificado=0, composicao="não é json").status_code == 422
+    assert _enviar(cli, csrf, mp_id, [cert, laudo], certificado=0, composicao=[]).status_code == 422
+    assert db.scalar(select(MateriaPrimaAnexo)) is None
+    assert not any((pasta_arquivos / "materia_prima").rglob("*.pdf"))  # nada foi gravado no disco
+
+    r = _enviar(cli, csrf, mp_id, [cert, laudo], certificado=0, composicao=COMPOSICAO_OK)
+    assert r.status_code == 201, r.text
+    d = cli.get(f"/api/materia-prima/{mp_id}").json()
+    assert d["tem_certificado"] is True and d["minimo_documentos"] == 2 and d["leitura_ia"] is False
+    por_nome = {a["nome"]: a for a in d["anexos"]}
+    assert por_nome["Laudo.pdf"]["composicao"] is None
+    assert [(x["elemento"], x["resultado"], x["status"]) for x in por_nome["Certificado M999.pdf"]["composicao"]] == [
+        ("C", "0,15", "ok"), ("Mn", "1,500", "ok"), ("P", "0,010", "ok")]  # o Cu só com traços fica de fora
+    auditoria = db.scalar(select(Auditoria).where(Auditoria.acao == "ANEXAR", Auditoria.entidade == "materia_prima"))
+    assert auditoria.detalhes["certificado_quimico"] == "Certificado M999.pdf" and len(auditoria.detalhes["composicao"]) == 3
+    # Com o certificado conferido e 2 documentos, mais um arquivo sozinho já pode
+    assert _enviar(cli, csrf, mp_id, [("foto.png", _png(), "image/png")]).status_code == 201
+
+
+def test_certificado_conferido_segue_no_pdf_carimbado(qualidade, aprovador, db):
+    cli, csrf = qualidade
+    apr, csrf_apr = aprovador
+    mp_id = _lancar(cli, csrf)
+    original_id = _anexar(cli, csrf, mp_id)
+    r = apr.post(f"/api/materia-prima/{mp_id}/anexos/{original_id}/carimbar", headers={"X-CSRF-Token": csrf_apr})
+    assert r.status_code == 200, r.text
+    carimbado = db.get(MateriaPrimaAnexo, r.json()["anexo_id"])
+    assert carimbado.composicao == db.get(MateriaPrimaAnexo, original_id).composicao and carimbado.composicao["elementos"]
+
+
+def test_ler_certificado_com_a_ia_preenche_a_tabela_para_conferir(qualidade, db, monkeypatch):
+    cli, csrf = qualidade
+    mp_id = _lancar(cli, csrf)  # corrida M999/26
+    arquivo = {"arquivo": ("certificado.pdf", _pdf(), "application/pdf")}
+    h = {"X-CSRF-Token": csrf}
+    r = cli.post(f"/api/materia-prima/{mp_id}/certificado/ler", files=arquivo, headers=h)
+    assert r.status_code == 503 and "à mão" in r.json()["detail"]  # sem credenciais, a leitura fica desligada
+
+    def valor(texto, duvida=False):
+        return certificado_quimico.ValorLido(valor=texto, duvida=duvida)
+
+    lido = certificado_quimico.CertificadoLido(e_certificado_quimico=True, corrida="Z901/26", observacao="", elementos=[
+        certificado_quimico.ElementoLido(elemento="%C", minimo=valor("0,10"), maximo=valor("0,20"), resultado=valor("0,150%")),
+        certificado_quimico.ElementoLido(elemento="Si", minimo=valor("0,30"), maximo=valor("0,60"), resultado=valor("", True)),
+        certificado_quimico.ElementoLido(elemento="V", minimo=valor("-"), maximo=valor("-"), resultado=valor("-")),
+    ])  # fmt: skip
+    chamadas = []
+    monkeypatch.setattr(leitura_foto, "disponivel", lambda: True)
+    monkeypatch.setattr(certificado_quimico, "ler", lambda conteudo, extensao: chamadas.append(extensao) or lido)
+    r = cli.post(f"/api/materia-prima/{mp_id}/certificado/ler", files=arquivo, headers=h)
+    assert r.status_code == 200, r.text
+    resposta = r.json()
+    assert chamadas == [".pdf"] and resposta["nao_lidos"] == 1
+    assert resposta["elementos"] == [
+        {"elemento": "C", "minimo": "0,10", "maximo": "0,20", "resultado": "0,150", "nao_lidos": []},
+        {"elemento": "Si", "minimo": "0,30", "maximo": "0,60", "resultado": "", "nao_lidos": ["resultado"]},
+    ]
+    assert "diferente da lançada (M999/26)" in resposta["aviso"]
+    assert db.scalar(select(MateriaPrimaAnexo)) is None  # ler não anexa nada
+    auditoria = db.scalar(select(Auditoria).where(Auditoria.acao == "LER_CERTIFICADO"))
+    assert auditoria.entidade_id == str(mp_id) and auditoria.detalhes["nao_lidos"] == 1
+
+    def recusa(conteudo, extensao):
+        raise leitura_foto.ErroLeitura("O serviço de leitura não leu esta foto. Preencha a tabela à mão.", 422)
+
+    monkeypatch.setattr(certificado_quimico, "ler", recusa)
+    r = cli.post(f"/api/materia-prima/{mp_id}/certificado/ler", files=arquivo, headers=h)
+    assert r.status_code == 422 and "à mão" in r.json()["detail"]

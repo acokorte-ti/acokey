@@ -88,6 +88,28 @@ export interface AnexoCorrida {
   quando: string | null;
   pdf: boolean;
   carimbado: boolean;
+  /** Só no certificado de composição química: a tabela conferida ao anexar. */
+  composicao: ElementoConferido[] | null;
+}
+
+export type CampoComposicao = 'minimo' | 'maximo' | 'resultado';
+
+/** Situação de um elemento do certificado (a mesma conta do servidor, app/certificado_quimico.py). */
+export type StatusElemento = 'ok' | 'abaixo' | 'acima' | 'sem_resultado' | 'faixa_invalida' | 'invalido' | 'sem_faixa';
+
+export interface ElementoConferido {
+  elemento: string;
+  minimo: string;
+  maximo: string;
+  resultado: string;
+  status: StatusElemento;
+}
+
+/** POST /materia-prima/{id}/certificado/ler: a tabela lida pela IA, para a pessoa conferir. */
+export interface RespostaLeituraCertificado {
+  elementos: { elemento: string; minimo: string; maximo: string; resultado: string; nao_lidos: CampoComposicao[] }[];
+  nao_lidos: number;
+  aviso: string;
 }
 
 export interface LoteDaCorrida {
@@ -121,6 +143,12 @@ export interface OpDoTipo {
 export interface DetalheCorrida {
   corrida: Corrida;
   anexos: AnexoCorrida[];
+  /** Documentos que a corrida precisa ter (o envio dos anexos só passa com eles). */
+  minimo_documentos: number;
+  /** A corrida já tem o certificado de composição química conferido. */
+  tem_certificado: boolean;
+  /** Leitura do certificado pela IA ligada neste servidor. */
+  leitura_ia: boolean;
   lotes: LoteDaCorrida[];
   vinculaveis: LoteVinculavel[];
   /** OPs do cadastro do mesmo tipo da corrida (sugestões do "criar lote"). */
