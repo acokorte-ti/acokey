@@ -3,12 +3,13 @@ import type { TipoLote } from '../../lib/tipos';
 /** O que sai na etiqueta, na ordem. Os mesmos campos da etiqueta do PDF do envio. */
 export interface DadosEtiqueta {
   cliente: string;
-  /** "Lote Trat. Térmico": traz o número da OP do lote. */
+  /** "Lote Trat. Térmico": o número do lote (sem ele, o da OP). */
   lote_tt: string;
   qtd_lote: string;
   cod_item: string;
   produto: string;
-  material_item: string;
+  /** Código do item no cliente (código alternativo no Mega): sai escrito e em código de barras. */
+  codigo_cliente: string;
   material: string;
   ensaio: string;
 }

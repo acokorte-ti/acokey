@@ -263,20 +263,31 @@ Cada leitura fica na auditoria (`LER_FOTO`, com o lote e quantos campos não for
 O mesmo provedor lê o **certificado de composição química** da matéria-prima (abaixo): o botão "Ler o certificado
 e preencher" aparece quando as credenciais estão no `.env`. Auditoria: `LER_CERTIFICADO`.
 
+## Peso na ordem de faturamento (pedido da Qualidade, 11/12/2026)
+
+A OF voltou a ter peso líquido e bruto (tela, detalhe e PDF), com a mesma conta do envio para revestimento: peso de uma
+peça (cadastro de desenhos) × qtd liberada, e o bruto é o líquido + 10%. A tela calcula e a pessoa pode alterar. Item sem
+peso no cadastro fica vazio para digitar.
+
 ## Certificado químico da corrida e etiqueta do envio (pedido da Qualidade, 09/12/2026)
 
 **Matéria-prima:** a corrida precisa de pelo menos 2 documentos anexados, e um deles é o certificado de composição
 química. Ao anexar, a pessoa marca qual arquivo é o certificado e confere a tabela Elemento / Mín. / Máx. / Resultado
 (preenchida pela IA ou digitada). Se algum resultado estiver fora do Mín./Máx. impresso no próprio certificado, ou
 faltar documento, nada é anexado. Os limites vêm sempre do certificado (nada é completado pelo sistema); o servidor
-refaz a conta (`backend/app/certificado_quimico.py`) e grava a tabela conferida no anexo (`composicao`). Corrida
-antiga sem certificado conferido: para anexar mais documentos, mande o certificado junto.
+refaz a conta (`backend/app/certificado_quimico.py`) e grava a tabela conferida no anexo (`composicao`). A
+corrida que já tinha documentos antes dessa regra recebe outros sem o certificado (`_exige_certificado`).
 
 **Envio a prestador:** só no serviço "NDT - líquido penetrante", o PDF tem, abaixo das assinaturas, uma etiqueta por
-lote (cliente, lote do TT, qtd liberada, código do item, produto, material item, material e ensaio). O campo "Lote Trat.
-Térmico" traz o número da OP do lote (pedido de 11/12/2026).
+lote (cliente, lote do TT, qtd liberada, código do item, produto, código do cliente, material e ensaio). O campo "Lote
+Trat. Térmico" traz o número da OP do lote (pedido de 11/12/2026).
 O corpo do comprovante e o PDF dos outros serviços continuam sem o cliente final; a etiqueta cita, por decisão da
-Qualidade. O cliente vem da OP (ou do parâmetro `cliente_nome`) e o "Material item" é digitado no cadastro de desenhos (Editar do desenho).
+Qualidade. O cliente vem da OP (ou do parâmetro `cliente_nome`) e o código do cliente, do cadastro de desenhos.
+
+**Código do cliente** (era "Material item"): o código do item no cliente, que no Mega é o código alternativo do produto
+(`EST_PRODUTOS.PRO_ST_ALTERNATIVO`). Aparece em Cadastros › Especificações. Vem do Mega ao cadastrar o desenho, no
+"Atualizar do Mega" e, para os desenhos que estiverem sem ele, na busca das OPs (a do cron também). É copiado como está no
+Mega. No banco, a coluna ainda se chama `material_item`.
 
 ## Gerar etiqueta, para a impressora Zebra (pedido da Qualidade, 11/12/2026)
 
@@ -284,7 +295,9 @@ Menu **Gerar etiqueta**, aberto a todos os usuários (`GET /api/etiquetas/lotes`
 número da OP e/ou do lote e a tela monta a mesma etiqueta do PDF do envio, para qualquer processo: o campo ENSAIO vem
 com o processo atual do lote e muda ao escolher outro. Todos os campos podem ser alterados, mas só para a impressão: nada é
 gravado. Campo em branco não sai na etiqueta. Nos processos de laboratório externo (tração/Charpy) e de revestimento
-(fosfato/oxidação negra), a etiqueta sai sem o cliente.
+(fosfato/oxidação negra), a etiqueta sai sem o cliente. Ao contrário da etiqueta do PDF, o "Lote Trat. Térmico" é o número
+do lote (sem ele, o da OP) e o código do cliente sai também em código de barras (Code 128, `codigoBarras.ts`), com a barra
+mais fina de 2 ou 3 pontos da impressora, o maior que couber na largura.
 
 A impressão é a do navegador (`@page` no tamanho da etiqueta, margem zero), pelo driver da Zebra instalado no computador; a
 letra se ajusta ao maior tamanho que couber. A pessoa escolhe a quantidade (uma etiqueta por página, até 500), a largura e a

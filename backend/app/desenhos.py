@@ -4,7 +4,7 @@ Antes, o sistema lia os PDFs da pasta recursos/desenhos e tirava o código do it
 ("ORIGEM - <CODITEM> <descrição>.pdf"). Agora:
 - a descrição vem do cadastro de produtos do Mega (com o Mega fora do ar, é digitada e pode ser atualizada depois);
 - o código do desenho com a revisão é digitado (o Mega nem sempre tem a revisão; é o que vai na capa do databook);
-- o PDF é anexado pela tela; o peso e o valor por peça preenchem o envio para revestimento;
+- o PDF é anexado pela tela; o peso e o valor por peça preenchem o envio para revestimento (e o peso, a OF);
 - os PDFs da pasta antiga entram uma vez pelo botão da tela Especificações (rotas em api_desenhos.py).
 """
 import re

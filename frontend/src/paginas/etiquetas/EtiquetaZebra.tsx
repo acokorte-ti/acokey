@@ -1,6 +1,7 @@
 /* A etiqueta em si, em milímetros: a prévia da tela e a impressão são o mesmo desenho. */
 import { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { codigoDeBarras, type CodigoDeBarras } from './codigoBarras';
 import type { DadosEtiqueta } from './tipos';
 
 export interface Tamanho {
@@ -19,6 +20,26 @@ const FONTE_MINIMA = 1.8;
 const FONTE_MAXIMA = 8;
 /** Folga para o navegador quebrar a linha um pouco diferente na impressão. */
 const FOLGA = 0.97;
+/** Larguras da barra mais fina, em mm, da melhor para a mínima: 3 e 2 pontos da ZT230 (8 pontos por mm). */
+const MODULOS = [0.375, 0.25];
+/** Margem interna da etiqueta dos dois lados, em mm (etiquetas.css). */
+const MARGENS = 6;
+
+interface Barras {
+  codigo: CodigoDeBarras;
+  largura: number;
+  altura: number;
+}
+
+/** Barras do código do cliente com a maior largura que cabe na etiqueta, ou por que não dá para imprimir. */
+function barrasDe(texto: string, { largura, altura }: Tamanho): { barras: Barras | null; problema: string } {
+  if (!texto) return { barras: null, problema: '' };
+  const codigo = codigoDeBarras(texto);
+  if (!codigo) return { barras: null, problema: 'O código de barras não aceita letra com acento: confira o Código do Cliente.' };
+  const modulo = MODULOS.find((mm) => codigo.modulos * mm <= largura - MARGENS);
+  if (!modulo) return { barras: null, problema: 'O código de barras não cabe nesta largura de etiqueta.' };
+  return { barras: { codigo, largura: codigo.modulos * modulo, altura: Math.min(12, Math.max(5, altura * 0.18)) }, problema: '' };
+}
 
 function Campo({ rotulo, valor }: { rotulo: string; valor: string }) {
   return (
@@ -38,7 +59,7 @@ function Linhas({ dados }: { dados: DadosEtiqueta }) {
       ['Cód. Item', dados.cod_item],
     ],
     [['Produto', dados.produto]],
-    [['Material Item', dados.material_item]],
+    [['Código do Cliente', dados.codigo_cliente]],
     [['MATERIAL', dados.material]],
     [['ENSAIO', dados.ensaio]],
   ];
@@ -59,11 +80,28 @@ function Linhas({ dados }: { dados: DadosEtiqueta }) {
   );
 }
 
-function Miolo({ dados }: { dados: DadosEtiqueta }) {
+function DesenhoBarras({ barras: { codigo, largura, altura } }: { barras: Barras }) {
+  return (
+    <svg
+      className="etq-barras"
+      style={{ width: `${largura}mm`, height: `${altura}mm` }}
+      viewBox={`0 0 ${codigo.modulos} 1`}
+      preserveAspectRatio="none"
+      shapeRendering="crispEdges"
+      role="img"
+      aria-label="Código de barras do código do cliente"
+    >
+      <path d={codigo.barras.map((b) => `M${b.inicio} 0h${b.largura}v1h-${b.largura}z`).join('')} />
+    </svg>
+  );
+}
+
+function Miolo({ dados, barras }: { dados: DadosEtiqueta; barras: Barras | null }) {
   return (
     <div className="etq-miolo">
       <img className="etq-logo" src="/logo-acokorte.png" alt="AçoKorte" />
       <Linhas dados={dados} />
+      {barras && <DesenhoBarras barras={barras} />}
     </div>
   );
 }
@@ -105,6 +143,7 @@ function useLetraQueCabe(dados: DadosEtiqueta, { largura, altura }: Tamanho) {
 /** Prévia em tamanho real na tela e, escondidas, as páginas que vão para a impressora. */
 export function EtiquetaZebra({ dados, largura, altura, quantidade }: Props) {
   const { caixa, mm, coube } = useLetraQueCabe(dados, { largura, altura });
+  const { barras, problema } = barrasDe(dados.codigo_cliente.trim(), { largura, altura });
 
   // Enquanto esta tela está aberta, a impressão do navegador sai só com a etiqueta
   useLayoutEffect(() => {
@@ -117,7 +156,7 @@ export function EtiquetaZebra({ dados, largura, altura, quantidade }: Props) {
     <>
       <div className="etq-moldura">
         <div ref={caixa} className="etq-etiqueta" style={estilo}>
-          <Miolo dados={dados} />
+          <Miolo dados={dados} barras={barras} />
         </div>
       </div>
       {!coube && (
@@ -125,12 +164,17 @@ export function EtiquetaZebra({ dados, largura, altura, quantidade }: Props) {
           As informações não cabem neste tamanho de etiqueta. Encurte os textos ou aumente o tamanho.
         </p>
       )}
+      {problema && (
+        <p className="texto-alerta" role="status">
+          {problema}
+        </p>
+      )}
       {createPortal(
         <div className="etq-impressao" aria-hidden="true">
           <style>{`@page { size: ${largura}mm ${altura}mm; margin: 0; }`}</style>
           {Array.from({ length: quantidade }, (_, i) => (
             <div key={i} className="etq-etiqueta" style={estilo}>
-              <Miolo dados={dados} />
+              <Miolo dados={dados} barras={barras} />
             </div>
           ))}
         </div>,

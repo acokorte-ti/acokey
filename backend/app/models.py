@@ -258,7 +258,9 @@ class Desenho(Base):
     nome_arquivo: Mapped[str] = mapped_column(String(255), default="", server_default="")
     peso: Mapped[Decimal | None] = mapped_column(Numeric(10, 3))  # kg por peça
     valor: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))  # R$ por peça
-    material_item: Mapped[str] = mapped_column(String(40), default="", server_default="")  # vai nas etiquetas do lote
+    # Código do item no cliente (código alternativo do produto no Mega): vai nas etiquetas do lote. No banco a coluna ainda
+    # tem o nome antigo do campo
+    codigo_cliente: Mapped[str] = mapped_column("material_item", String(40), default="", server_default="")
     criado_em: Mapped[datetime | None] = mapped_column(DateTime)
     criado_por: Mapped[str] = mapped_column(String(120), default="", server_default="")
     alterado_em: Mapped[datetime | None] = mapped_column(DateTime)

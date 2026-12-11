@@ -97,6 +97,10 @@ a mesma descrição do nome do arquivo e 2 com a descrição abreviada e **sem a
 com a revisão (ex.: "ABC-DE-XYZ-PIN-99-99 REV 1") é um campo próprio do cadastro, digitado, e é ele que vai para o
 databook e os relatórios. Peso e valor por peça são digitados no cadastro.
 
+O **código do cliente** é o código alternativo do produto, `EST_PRODUTOS.PRO_ST_ALTERNATIVO`. Conferido em 11/12/2026:
+está preenchido nos itens do cadastro e é diferente do código do item. Pode ter hífen ou parênteses: é copiado como está
+no Mega. A permissão é a mesma da descrição (`EST_PRODUTOS`).
+
 ## Permissões
 
 Bloco C de `scripts/mega/01_criar_usuario_leitura.sql`. Durante o mapeamento o usuário tem `SELECT ANY TABLE`

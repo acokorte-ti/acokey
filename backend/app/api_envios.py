@@ -308,9 +308,9 @@ def dados_envio(db: Session, envio: EnvioPrestador) -> dict:
             "lote_id": lote.id, "op": lote.op, "tipo": lote.tipo, "numero": lote.numero, "qtd": lote.qtd or 0,
             "coditem": coditens[lote.id],
             "cliente": cliente_curto(db, op.cliente if op else "", padrao_cliente),
-            # Nome completo e "material item": só para a etiqueta do PDF, no líquido penetrante (decisão da Qualidade)
+            # Nome completo e código do cliente: só para a etiqueta do PDF, no líquido penetrante (decisão da Qualidade)
             "cliente_nome": ((op.cliente if op else "") or padrao_nome).strip(),
-            "material_item": desenho.material_item if desenho is not None else "",
+            "codigo_cliente": desenho.codigo_cliente if desenho is not None else "",
             "descricao": descricao_curta(op.descricao if op else ""), "material": material(lote.tipo),
             "etapa_atual": etapas.get(lote.id, (0, ""))[1], "cancelado": lote.cancelado_em is not None,
             "qt_cp_tracao": item.qt_cp_tracao or 0, "qt_cp_impacto": item.qt_cp_impacto or 0,

@@ -90,7 +90,7 @@ def desenho_para_tela(d: Desenho, n_cotas: int = 0) -> dict:
         "classificacao": _classificar(d.descricao) or _classificar(d.codigo_desenho),
         "tem_pdf": bool(d.arquivo), "nome_arquivo": d.nome_arquivo,
         "peso": cadastro_desenhos.texto_numero(d.peso), "valor": cadastro_desenhos.texto_numero(d.valor),
-        "material_item": d.material_item, "n_cotas": n_cotas, "alterado_em": d.alterado_em, "alterado_por": d.alterado_por,
+        "codigo_cliente": d.codigo_cliente, "n_cotas": n_cotas, "alterado_em": d.alterado_em, "alterado_por": d.alterado_por,
     }  # fmt: skip
 
 

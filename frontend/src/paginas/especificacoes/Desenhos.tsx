@@ -1,7 +1,7 @@
 /**
  * Seção "Desenhos cadastrados" da tela Especificações (backend/app/api_desenhos.py).
  *
- * A descrição de cada item vem do cadastro de produtos do Mega; o código do desenho com a revisão é digitado (vai na
+ * A descrição e o código do cliente de cada item vêm do cadastro de produtos do Mega; o código do desenho com a revisão é digitado (vai na
  * capa do databook). Peso e valor por peça são digitados direto na tabela: preenchem o envio para revestimento.
  * Os PDFs da pasta do sistema antigo entram uma vez pelo botão "Trazer para o cadastro".
  */
@@ -97,8 +97,8 @@ function LinhaDesenho({ desenho: d, podeEditar, aoTrocar, aoEditar, abrirItem }:
       </td>
       <td className="mono">
         {d.codigo_desenho || <span className="sub-linha">não informado</span>}
-        {d.material_item && <span className="sub-linha esp-origem">Material item: {d.material_item}</span>}
       </td>
+      <td className="mono">{d.codigo_cliente || TRACO}</td>
       {podeEditar ? (
         <>
           <td className="num">
@@ -162,7 +162,10 @@ function LinhaDesenho({ desenho: d, podeEditar, aoTrocar, aoEditar, abrirItem }:
   );
 }
 
-// ---------------------------------------------------------------- janela Editar (descrição, código do desenho, material item, PDF)
+// ---------------------------------------------------------------- janela Editar (descrição, código do desenho, código do cliente, PDF)
+
+const DICA_CODIGO_CLIENTE =
+  'Código do item no cliente. Vem do Mega (código alternativo do produto) e sai nas etiquetas do lote; digite só se o Mega não tiver.';
 
 interface PropsEditar {
   desenho: Desenho;
@@ -173,7 +176,7 @@ interface PropsEditar {
 function ModalEditarDesenho({ desenho: d, aoFechar, aoTrocar }: PropsEditar) {
   const avisos = useAvisos();
   const [codigo, setCodigo] = useState(d.codigo_desenho);
-  const [materialItem, setMaterialItem] = useState(d.material_item);
+  const [codigoCliente, setCodigoCliente] = useState(d.codigo_cliente);
   const [descricao, setDescricao] = useState(d.descricao);
   const [pdf, setPdf] = useState<File | null>(null);
   const [atual, setAtual] = useState(d);
@@ -189,6 +192,7 @@ function ModalEditarDesenho({ desenho: d, aoFechar, aoTrocar }: PropsEditar) {
       const r = await api<RespostaDesenho>(`/desenhos/${encodeURIComponent(d.coditem)}/mega`, { metodo: 'POST' });
       setAtual(r.desenho);
       setDescricao(r.desenho.descricao);
+      setCodigoCliente(r.desenho.codigo_cliente);
       aoTrocar(r.desenho);
       avisos.sucesso(r.mensagem);
     } catch (falha) {
@@ -208,7 +212,7 @@ function ModalEditarDesenho({ desenho: d, aoFechar, aoTrocar }: PropsEditar) {
           codigo_desenho: codigo.trim(),
           peso: atual.peso,
           valor: atual.valor,
-          material_item: materialItem.trim(),
+          codigo_cliente: codigoCliente.trim(),
           ...(descricaoDoMega ? {} : { descricao: descricao.trim() }),
         },
       });
@@ -250,8 +254,8 @@ function ModalEditarDesenho({ desenho: d, aoFechar, aoTrocar }: PropsEditar) {
       >
         <input id="des-codigo" type="text" maxLength={120} className="mono" value={codigo} onChange={(e) => setCodigo(e.target.value)} />
       </Campo>
-      <Campo rotulo="Material item" para="des-material-item" dica="Código que sai nas etiquetas do lote (PDF do envio para líquido penetrante e Gerar etiqueta).">
-        <input id="des-material-item" type="text" maxLength={40} className="mono" value={materialItem} onChange={(e) => setMaterialItem(e.target.value)} />
+      <Campo rotulo="Código do cliente" para="des-codigo-cliente" dica={DICA_CODIGO_CLIENTE}>
+        <input id="des-codigo-cliente" type="text" maxLength={40} className="mono" value={codigoCliente} onChange={(e) => setCodigoCliente(e.target.value)} />
       </Campo>
       <Campo
         rotulo={atual.tem_pdf ? 'Trocar o PDF do desenho' : 'PDF do desenho'}
@@ -281,7 +285,7 @@ function ModalNovoDesenho({ megaPronto, aoFechar, aoCriar }: PropsNovo) {
   const [codigo, setCodigo] = useState('');
   const [peso, setPeso] = useState('');
   const [valor, setValor] = useState('');
-  const [materialItem, setMaterialItem] = useState('');
+  const [codigoCliente, setCodigoCliente] = useState('');
   const [pdf, setPdf] = useState<File | null>(null);
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
@@ -296,6 +300,7 @@ function ModalNovoDesenho({ megaPronto, aoFechar, aoCriar }: PropsNovo) {
       const r = await api<ConsultaMega>(`/desenhos/mega/${encodeURIComponent(codigoLimpo)}`);
       setConsulta(r);
       if (r.encontrado && r.sugestao_codigo) setCodigo((atual) => atual || r.sugestao_codigo);
+      if (r.encontrado) setCodigoCliente(r.codigo_cliente);
     } catch (falha) {
       setConsulta(null);
       setErro(mensagemDeErro(falha));
@@ -318,7 +323,7 @@ function ModalNovoDesenho({ megaPronto, aoFechar, aoCriar }: PropsNovo) {
         codigo_desenho: codigo.trim(),
         peso: peso.trim(),
         valor: valor.trim(),
-        material_item: materialItem.trim(),
+        codigo_cliente: codigoCliente.trim(),
         descricao: consulta.mega ? '' : descricao.trim(),
         arquivo: pdf,
       });
@@ -393,8 +398,8 @@ function ModalNovoDesenho({ megaPronto, aoFechar, aoCriar }: PropsNovo) {
           <input id="novo-valor" type="text" inputMode="decimal" placeholder="0,00" value={valor} onChange={(e) => setValor(soNumero(e.target.value))} />
         </Campo>
       </div>
-      <Campo rotulo="Material item" para="novo-material-item" dica="Código que sai nas etiquetas do lote (PDF do envio para líquido penetrante e Gerar etiqueta).">
-        <input id="novo-material-item" type="text" maxLength={40} className="mono" value={materialItem} onChange={(e) => setMaterialItem(e.target.value)} />
+      <Campo rotulo="Código do cliente" para="novo-codigo-cliente" dica={DICA_CODIGO_CLIENTE}>
+        <input id="novo-codigo-cliente" type="text" maxLength={40} className="mono" value={codigoCliente} onChange={(e) => setCodigoCliente(e.target.value)} />
       </Campo>
       <Campo rotulo="PDF do desenho" para="novo-pdf" dica="Pode anexar depois, pelo Editar da lista.">
         <input id="novo-pdf" type="file" accept="application/pdf,.pdf" onChange={(e) => setPdf(e.target.files?.[0] ?? null)} />
@@ -450,9 +455,10 @@ export function SecaoDesenhos({ tela, aoMudarLista, recarregar, abrirItem }: Pro
         )}
       </div>
       <p className="dica">
-        A descrição vem do cadastro de produtos do Mega. Peso e valor são <strong>por peça</strong>: no envio para revestimento eles
-        preenchem o envio: peso líquido = peso por peça × qtd liberada, peso bruto = peso líquido + 10%, e o valor vai por peça.
-        O material item (no Editar) sai nas etiquetas do lote (PDF do envio para líquido penetrante e Gerar etiqueta).
+        A descrição e o código do cliente (o código alternativo do produto) vêm do Mega; o código do cliente sai nas etiquetas do
+        lote (Gerar etiqueta e PDF do envio para líquido penetrante). Peso e valor são <strong>por peça</strong> e preenchem o envio
+        para revestimento: peso líquido = peso por peça × qtd liberada, peso bruto = peso líquido + 10%, e o valor vai por peça. O
+        peso também preenche a ordem de faturamento, com a mesma conta.
         {tela.pode_editar && ' Digite na tabela e tecle Enter ou clique em Salvar.'}
       </p>
       {tela.pode_editar && tela.desenhos_da_pasta > 0 && (
@@ -476,6 +482,7 @@ export function SecaoDesenhos({ tela, aoMudarLista, recarregar, abrirItem }: Pro
                 <th scope="col">Tipo</th>
                 <th scope="col">Descrição</th>
                 <th scope="col">Desenho / revisão</th>
+                <th scope="col">Código do cliente</th>
                 <th scope="col" className="num">
                   Peso por peça (kg)
                 </th>

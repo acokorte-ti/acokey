@@ -11,6 +11,7 @@ MEGA = {
     "90001": "CHAVETA DE TRAVAMENTO PIN EXEMPLO DES ABC-DE-PIN-99-99 REV 0",
     "90002": "CHAVETA DE TRAVAMENTO ARK EXEMPLO",
 }
+CODIGO_CLIENTE = {"90001": "99001-", "90002": ""}  # código alternativo no Mega: sai como está lá
 
 
 def _h(csrf: str) -> dict:
@@ -20,7 +21,9 @@ def _h(csrf: str) -> dict:
 def _mega_ligado(monkeypatch, produtos=None):
     """Mega "respondendo" com o cadastro de produtos fictício."""
     produtos = MEGA if produtos is None else produtos
-    monkeypatch.setattr(mega, "ler_produtos", lambda codigos: {c: produtos[c] for c in codigos if c in produtos})
+    monkeypatch.setattr(mega, "ler_produtos", lambda codigos: {
+        c: mega.ProdutoMega(produtos[c], CODIGO_CLIENTE.get(c, "")) for c in codigos if c in produtos
+    })
 
 
 def _novo(cliente, csrf, coditem, arquivo=None, **campos):
@@ -46,6 +49,7 @@ def test_trazer_da_pasta_usa_a_descricao_do_mega_e_o_codigo_do_nome_do_arquivo(c
     assert r.json()["importados"] == 2 and r.json()["do_mega"] == 1 and "90003" in r.json()["mensagem"]
     pin = db.scalar(select(Desenho).where(Desenho.coditem == "90001"))
     assert pin.descricao == MEGA["90001"] and pin.origem_descricao == "mega" and pin.descricao_lida_em is not None
+    assert pin.codigo_cliente == "99001-"
     assert pin.codigo_desenho == "ABCPIN1822 REV 3"  # do nome do arquivo (o Mega nem sempre tem a revisão)
     assert pin.arquivo == "recursos/desenhos/ORIGEM - 90001 CHAVETA PIN EXEMPLO DES ABCPIN1822 REV 3.pdf"
     box = db.scalar(select(Desenho).where(Desenho.coditem == "90003"))
@@ -69,6 +73,7 @@ def test_novo_desenho_vem_do_mega_e_recusa_codigo_que_nao_existe_la(cliente, adm
     consulta = cliente.get("/api/desenhos/mega/90001").json()
     assert consulta["mega"] is True and consulta["encontrado"] is True and consulta["descricao"] == MEGA["90001"]
     assert consulta["sugestao_codigo"] == "ABC-DE-PIN-99-99 REV 0" and consulta["ja_cadastrado"] is False
+    assert consulta["codigo_cliente"] == "99001-"
     assert cliente.get("/api/desenhos/mega/99999").json()["encontrado"] is False
     assert cliente.get("/api/desenhos/mega/ABC").status_code == 422
 
@@ -76,12 +81,12 @@ def test_novo_desenho_vem_do_mega_e_recusa_codigo_que_nao_existe_la(cliente, adm
     assert r.status_code == 422 and "não existe no cadastro de produtos do Mega" in r.json()["detail"]
     assert _novo(cliente, admin, "12A").status_code == 422
     r = _novo(cliente, admin, "90001", arquivo=PDF, codigo_desenho="ABC-DE-PIN-99-99 REV 0", peso="0,235", valor="1.234,5",
-              material_item="99001", descricao="DIGITADA NAO VALE COM O MEGA NO AR")  # fmt: skip
+              descricao="DIGITADA NAO VALE COM O MEGA NO AR")  # fmt: skip
     assert r.status_code == 201, r.text
     d = r.json()["desenho"]
     assert d["descricao"] == MEGA["90001"] and d["origem_descricao"] == "mega" and d["classificacao"] == "PIN"
     assert d["peso"] == "0.235" and d["valor"] == "1234.5" and d["tem_pdf"] is True and d["nome_arquivo"] == "desenho.pdf"
-    assert d["material_item"] == "99001"
+    assert d["codigo_cliente"] == "99001-"  # não digitado: o do Mega
     assert cliente.get("/api/recursos/desenhos/90001").content == PDF
     assert _novo(cliente, admin, "90001").status_code == 409  # um desenho por item
     assert cliente.get("/api/desenhos/mega/90001").json()["ja_cadastrado"] is True
@@ -99,7 +104,7 @@ def test_com_o_mega_fora_do_ar_a_descricao_e_digitada_e_atualizada_depois(client
     assert consulta["mega"] is False and consulta["motivo"]
     r = _novo(cliente, admin, "90002")
     assert r.status_code == 422 and "Digite a descrição" in r.json()["detail"]
-    r = _novo(cliente, admin, "90002", descricao="ARK DIGITADO")
+    r = _novo(cliente, admin, "90002", descricao="ARK DIGITADO", codigo_cliente="99002")
     assert r.status_code == 201 and r.json()["desenho"]["origem_descricao"] == "manual"
     assert "Mega não respondeu" in r.json()["mensagem"]
     # Descrição digitada pode ser corrigida aqui
@@ -119,9 +124,10 @@ def test_com_o_mega_fora_do_ar_a_descricao_e_digitada_e_atualizada_depois(client
 
     _mega_ligado(monkeypatch)
     r = cliente.post("/api/desenhos/90002/mega", headers=_h(admin))
-    assert r.status_code == 200 and r.json()["mensagem"] == "Descrição atualizada pelo Mega."
+    assert r.status_code == 200 and r.json()["mensagem"] == "Item atualizado pelo Mega."
+    assert r.json()["desenho"]["codigo_cliente"] == "99002"  # o Mega não tem: fica o digitado
     assert r.json()["desenho"]["descricao"] == MEGA["90002"] and r.json()["desenho"]["origem_descricao"] == "mega"
-    assert cliente.post("/api/desenhos/90002/mega", headers=_h(admin)).json()["mensagem"] == "A descrição já é a do Mega."
+    assert cliente.post("/api/desenhos/90002/mega", headers=_h(admin)).json()["mensagem"] == "O item já está igual ao do Mega."
     assert len(_auditorias(db, "ATUALIZAR_MEGA")) == 2
     # A do Mega não é editada aqui (muda no Mega)
     r = cliente.put("/api/desenhos/90002", json={"descricao": "OUTRA"}, headers=_h(admin))
@@ -156,16 +162,22 @@ def test_peso_e_valor_por_peca_validados_sem_arredondar(cliente, admin, db):
     assert cliente.put("/api/desenhos/99999", json={}, headers=_h(admin)).status_code == 404
 
 
-def test_material_item_da_etiqueta_do_envio(cliente, admin, db):
+def test_codigo_do_cliente_digitado_e_pelo_mega(cliente, admin, db, monkeypatch):
     desenho_exemplo(db, "90001")
-    r = cliente.put("/api/desenhos/90001", json={"material_item": " 99001 "}, headers=_h(admin))
-    assert r.status_code == 200 and r.json()["desenho"]["material_item"] == "99001"
+    r = cliente.put("/api/desenhos/90001", json={"codigo_cliente": " 99002 "}, headers=_h(admin))
+    assert r.status_code == 200 and r.json()["desenho"]["codigo_cliente"] == "99002"
     (auditoria,) = _auditorias(db, "ALTERAR")
-    assert auditoria.detalhes["material_item"] == ["", "99001"]
-    # Tela antiga (sem o campo): não apaga o que foi digitado
-    assert cliente.put("/api/desenhos/90001", json={"peso": "1"}, headers=_h(admin)).json()["desenho"]["material_item"] == "99001"
-    r = cliente.put("/api/desenhos/90001", json={"material_item": "x" * 41}, headers=_h(admin))
+    assert auditoria.detalhes["codigo_cliente"] == ["", "99002"]
+    # Sem o campo (tabela de peso e valor, tela antiga): não apaga o que está lá
+    assert cliente.put("/api/desenhos/90001", json={"peso": "1"}, headers=_h(admin)).json()["desenho"]["codigo_cliente"] == "99002"
+    r = cliente.put("/api/desenhos/90001", json={"codigo_cliente": "x" * 41}, headers=_h(admin))
     assert r.status_code == 422
+    # A busca automática não troca o que está preenchido; o "Atualizar do Mega" troca
+    _mega_ligado(monkeypatch)
+    assert mega.preencher_codigos_cliente(db) == {}
+    r = cliente.post("/api/desenhos/90001/mega", headers=_h(admin))
+    assert r.json()["desenho"]["codigo_cliente"] == "99001-"
+    assert _auditorias(db, "ATUALIZAR_MEGA")[-1].detalhes["codigo_cliente"] == ["99002", "99001-"]
 
 
 def test_trocar_o_pdf_guarda_o_anterior(cliente, admin, db, pasta_arquivos):
@@ -213,7 +225,7 @@ def test_so_quem_tem_cadastros_grava_desenhos(como, db):
 
 def test_consulta_de_produtos_so_leva_inteiros(monkeypatch):
     sql = mega.consulta_produtos([90001, 90002])
-    assert "EST_PRODUTOS" in sql and "PRO_IN_CODIGO IN (90001, 90002)" in sql
+    assert "EST_PRODUTOS" in sql and "PRO_IN_CODIGO IN (90001, 90002)" in sql and "PRO_ST_ALTERNATIVO" in sql
     monkeypatch.setattr(mega, "situacao", lambda: (True, ""))
 
     def nao_conecta():

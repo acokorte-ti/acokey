@@ -27,7 +27,8 @@ LIMITE_PESO = Decimal("9999999")  # a coluna é Numeric(10, 3)
 LIMITE_VALOR = Decimal("99999999")  # a coluna é Numeric(12, 2)
 # Peças que saem da fábrica para revestimento: no envio, o peso líquido é o peso de uma peça do cadastro de desenhos x
 # qtd liberada, o peso bruto é o peso líquido + 10% e o valor de uma peça vem do cadastro, calculados na tela (tudo
-# editável; pedidos de 03 e 04/12/2026). No dashboard, viram o filtro e o cartão "Revestimento".
+# editável; pedidos de 03 e 04/12/2026). A OF calcula os pesos do mesmo jeito (pedido de 11/12/2026). No dashboard, viram
+# o filtro e o cartão "Revestimento".
 REVESTIMENTOS = ("Revestimento fosfato", "Revestimento oxidação negra")
 
 
@@ -152,6 +153,11 @@ def peso(valor) -> str:
     """'1,50 kg'; zero ou vazio vira '—' (como no PDF do sistema antigo)."""
     numero = decimal(valor)
     return _kg(numero) if numero else "—"
+
+
+def peso_sempre(valor) -> str:
+    """'0,00 kg' também quando é zero (tabela e totais da OF)."""
+    return _kg(decimal(valor))
 
 
 def moeda(valor) -> str:

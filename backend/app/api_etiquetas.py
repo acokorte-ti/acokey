@@ -2,7 +2,8 @@
 
 Aberta a todos os usuários. Busca o lote pela OP e/ou pelo número e devolve os mesmos campos da etiqueta do PDF do
 envio (pdf_expedicao.py), só que para qualquer processo: o campo ENSAIO já vem com o da etapa atual do lote. O que a
-pessoa mudar na tela vale só para a impressão; nada é gravado, e por isso aqui só há leitura.
+pessoa mudar na tela vale só para a impressão; nada é gravado, e por isso aqui só há leitura. Só nesta etiqueta (e não
+na do PDF), o "Lote Trat. Térmico" é o número do lote e o Código do Cliente sai também em código de barras.
 """
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
@@ -92,11 +93,11 @@ def buscar_lotes(
             "processos": processos(x.tipo),
             "etiqueta": {
                 "cliente": ((cadastro.cliente if cadastro else "") or padrao_nome).strip(),
-                "lote_tt": x.op.strip(),  # o número da OP, como na etiqueta do PDF
+                "lote_tt": x.numero.strip() or x.op.strip(),  # o número do lote; sem ele, o da OP
                 "qtd_lote": f"{x.qtd or 0} Peças",
                 "cod_item": coditens[x.id],
                 "produto": descricao_curta(cadastro.descricao if cadastro else ""),
-                "material_item": desenho.material_item if desenho is not None else "",
+                "codigo_cliente": desenho.codigo_cliente if desenho is not None else "",
                 "material": material(x.tipo),
             },
         })  # fmt: skip

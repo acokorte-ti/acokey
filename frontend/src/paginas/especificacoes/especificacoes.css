@@ -65,8 +65,12 @@
   vertical-align: middle;
 }
 
+.esp-desenhos .acoes-linha {
+  flex-wrap: wrap;
+}
+
 .esp-num-desenho {
-  width: 110px;
+  width: 90px;
   min-height: 36px;
   padding: 4px 8px;
   font-family: var(--fonte-mono);

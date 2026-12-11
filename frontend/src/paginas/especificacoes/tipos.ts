@@ -37,8 +37,8 @@ export interface Desenho {
   /** Por peça, com ponto ("0.235"); vazio = não cadastrado. */
   peso: string;
   valor: string;
-  /** Código que sai nas etiquetas do lote ("Material Item"). */
-  material_item: string;
+  /** Código do item no cliente (código alternativo do produto no Mega): sai nas etiquetas do lote. */
+  codigo_cliente: string;
   n_cotas: number;
   alterado_em: string | null;
   alterado_por: string;
@@ -53,6 +53,7 @@ export interface ConsultaMega {
   encontrado: boolean;
   descricao: string;
   sugestao_codigo: string;
+  codigo_cliente: string;
 }
 
 /** POST/PUT /desenhos... */

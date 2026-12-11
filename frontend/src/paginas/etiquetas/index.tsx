@@ -15,7 +15,7 @@ const CAMPOS: [keyof DadosEtiqueta, string][] = [
   ['qtd_lote', 'Qde. Lote'],
   ['cod_item', 'Cód. Item'],
   ['produto', 'Produto'],
-  ['material_item', 'Material Item'],
+  ['codigo_cliente', 'Código do Cliente'],
   ['material', 'MATERIAL'],
   ['ensaio', 'ENSAIO'],
 ];

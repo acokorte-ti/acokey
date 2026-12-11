@@ -132,6 +132,29 @@ export function textoDoPeso(valor: number | null | undefined): string {
   return valor ? String(valor).replace('.', ',') : '';
 }
 
+// ---------------------------------------------------------------- pesos pelo cadastro de desenhos (envio para revestimento e OF)
+
+/** Acréscimo sobre o peso líquido no peso bruto (pedido de 04/12/2026). */
+const ACRESCIMO_BRUTO = 0.1;
+
+/** Peso em kg com 3 casas, sem o erro da conta em ponto flutuante (0,235 × 72 = 16,92). */
+function kg(valor: number): string {
+  return textoDoPeso(Math.round(valor * 1000) / 1000);
+}
+
+/** Peso líquido = peso de uma peça (cadastro de desenhos) × quantidade.
+ * null = o item não tem peso no cadastro: fica o que foi digitado. */
+export function pesoLiquido(pesoItem: number | null, qtd: number): string | null {
+  if (!pesoItem) return null;
+  return qtd ? kg(pesoItem * qtd) : '';
+}
+
+/** Peso bruto = peso líquido + 10%. */
+export function pesoBruto(liquido: string): string {
+  const liq = decimalDe(liquido);
+  return liq ? kg(liq * (1 + ACRESCIMO_BRUTO)) : '';
+}
+
 // ---------------------------------------------------------------- confirmação com motivo
 
 interface PropsModalMotivo {

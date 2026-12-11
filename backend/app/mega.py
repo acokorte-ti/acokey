@@ -12,8 +12,9 @@ Padrão dos sistemas internos (o mesmo do EstoqueACK e dos Indicadores de Manute
 O que vem do Mega hoje: as ORDENS DE PRODUÇÃO das chavetas (antiga planilha "Cadastro_Lote_*.xlsx") e, como
 referência, o pedido de origem, o cliente, o pedido do cliente (PO) e as notas fiscais de saída; e as ENTRADAS de
 peças fundidas (NF, data, fornecedor, peça e quantidade), lidas na hora para ajudar a lançar a corrida na tela
-Matéria-prima. A corrida não existe no Mega. E a DESCRIÇÃO de cada item do cadastro de desenhos (tela
-Especificações), lida na hora em que o desenho é cadastrado ou atualizado. Mapeamento e validação: docs/integracao_mega.md.
+Matéria-prima. A corrida não existe no Mega. E a DESCRIÇÃO e o CÓDIGO DO CLIENTE (código alternativo do produto) de cada
+item do cadastro de desenhos (tela Especificações), lidos na hora em que o desenho é cadastrado ou atualizado; o código
+que estiver vazio também é preenchido na busca das OPs. Mapeamento e validação: docs/integracao_mega.md.
 
 Regras da busca (24/11/2026, depois de comparar com a planilha de OPs do sistema antigo):
 - Só OPs da filial MEGA_FILIAL abertas desde MEGA_OPS_DESDE, de item de chaveta: item já cadastrado aqui ou
@@ -42,7 +43,7 @@ from sqlalchemy.orm import Session
 
 from app import parametros
 from app.config import config
-from app.models import Auditoria, FornecedorMP, MateriaPrima, OrdemProducao
+from app.models import Auditoria, Desenho, FornecedorMP, MateriaPrima, OrdemProducao
 from app.ordens_producao import TAMANHOS, classificar
 from app.seguranca import Contexto, auditar
 
@@ -198,15 +199,21 @@ SELECT ip.PED_IN_CODIGO AS PEDIDO, ip.PRO_IN_CODIGO AS ITEM, ip.SER_ST_CODIGO AS
    AND {_em('ip.PRO_IN_CODIGO', itens)}"""
 
 
+@dataclass(frozen=True)
+class ProdutoMega:
+    descricao: str
+    codigo_cliente: str = ""  # código alternativo do produto: o código do item no cliente
+
+
 def consulta_produtos(codigos: list[int]) -> str:
-    """SELECT do código e da descrição no cadastro de produtos (desenhos por item). Códigos entram como inteiros
-    conferidos."""
-    e = _esquema()
-    return f"SELECT PRO_IN_CODIGO AS ITEM, PRO_ST_DESCRICAO AS DESCRICAO FROM {e}.EST_PRODUTOS WHERE {_em('PRO_IN_CODIGO', codigos)}"
+    """SELECT do código, da descrição e do código alternativo no cadastro de produtos (desenhos por item). Códigos
+    entram como inteiros conferidos."""
+    return (f"SELECT PRO_IN_CODIGO AS ITEM, PRO_ST_DESCRICAO AS DESCRICAO, PRO_ST_ALTERNATIVO AS ALTERNATIVO "
+            f"FROM {_esquema()}.EST_PRODUTOS WHERE {_em('PRO_IN_CODIGO', codigos)}")  # fmt: skip
 
 
-def ler_produtos(codigos) -> dict[str, str]:
-    """{código: descrição} do cadastro de produtos do Mega. Código que não existe lá fica de fora; o que não for
+def ler_produtos(codigos) -> dict[str, ProdutoMega]:
+    """{código: produto} do cadastro de produtos do Mega. Código que não existe lá fica de fora; o que não for
     número nem é consultado. Mega desligado: MegaIndisponivel (quem chama decide o que fazer)."""
     pronto, motivo = situacao()
     if not pronto:
@@ -219,9 +226,9 @@ def ler_produtos(codigos) -> dict[str, str]:
         cursor.execute("SET TRANSACTION READ ONLY")
         cursor.execute(consulta_produtos(numeros))
         linhas = _dicionarios(cursor)
-    saida: dict[str, str] = {}
+    saida: dict[str, ProdutoMega] = {}
     for linha in linhas:
-        saida.setdefault(_texto(linha.get("ITEM")), _texto(linha.get("DESCRICAO")))
+        saida.setdefault(_texto(linha.get("ITEM")), ProdutoMega(_texto(linha.get("DESCRICAO")), _texto(linha.get("ALTERNATIVO"))))
     return saida
 
 
@@ -344,6 +351,7 @@ class Resumo:
     fechadas_ignoradas: int = 0  # OP nova já encerrada ou cancelada no Mega
     sem_tipo_ignoradas: int = 0  # OP nova cuja descrição não dá PIN, BOX nem ARK
     notas_compartilhadas: int = 0  # OPs cujo pedido tem várias OPs do mesmo item
+    codigos_cliente: dict[str, str] = field(default_factory=dict)  # desenho (item) -> código do cliente preenchido
 
     def para_auditoria(self) -> dict:
         return {
@@ -351,6 +359,7 @@ class Resumo:
             "divergentes": len(self.divergentes), "fechadas_ignoradas": self.fechadas_ignoradas,
             "sem_tipo_ignoradas": self.sem_tipo_ignoradas, "notas_compartilhadas": self.notas_compartilhadas,
             "ops_novas": self.novas[:200], "ops_divergentes": dict(list(self.divergentes.items())[:200]),
+            "codigos_cliente": self.codigos_cliente,
         }  # fmt: skip
 
 
@@ -454,8 +463,21 @@ def _preencher_vazios(cadastro: OrdemProducao, mega: OpMega, tipo: str | None, n
         cadastro.qt_lote = mega.qtde
 
 
+def preencher_codigos_cliente(db: Session) -> dict[str, str]:
+    """Desenhos sem o código do cliente recebem o código alternativo do produto (flush, sem commit). O que já está
+    preenchido não muda aqui: só pela tela Especificações ("Atualizar do Mega" ou digitado)."""
+    vazios = {d.coditem: d for d in db.scalars(select(Desenho).where(Desenho.codigo_cliente == ""))}
+    preenchidos = {}
+    for coditem, produto in (ler_produtos(vazios) if vazios else {}).items():
+        if coditem in vazios and produto.codigo_cliente:
+            vazios[coditem].codigo_cliente = preenchidos[coditem] = produto.codigo_cliente[:40]
+    db.flush()
+    return preenchidos
+
+
 def sincronizar(db: Session, ctx: Contexto | None = None, simular: bool = False) -> Resumo:
-    """Lê o Mega e atualiza o cadastro de OPs. `simular` faz tudo e desfaz no fim (nada fica gravado)."""
+    """Lê o Mega e atualiza o cadastro de OPs e os códigos do cliente que faltam no cadastro de desenhos. `simular`
+    faz tudo e desfaz no fim (nada fica gravado)."""
     itens = [i for i in db.scalars(select(OrdemProducao.coditem).distinct()) if i]
     pivs = [p for p in db.scalars(select(OrdemProducao.piv).distinct()) if p]
     linhas_ops, linhas_notas = ler(itens, pivs)
@@ -464,6 +486,7 @@ def sincronizar(db: Session, ctx: Contexto | None = None, simular: bool = False)
         # Consulta vazia depois de outras que trouxeram OPs quase sempre é permissão perdida ou filtro errado.
         raise MegaIndisponivel("A consulta ao Mega não devolveu nenhuma OP. O cadastro não foi alterado.")
     resumo = aplicar(db, ops, montar_itens_pedido(linhas_notas))
+    resumo.codigos_cliente = preencher_codigos_cliente(db)
     if simular:
         db.rollback()
         return resumo
@@ -662,7 +685,8 @@ def _linha_de_comando(simular: bool) -> None:
     prefixo = "SIMULAÇÃO (nada gravado): " if simular else ""
     print(f"{prefixo}{resumo.lidas} OPs lidas, {len(resumo.novas)} novas, {len(resumo.atualizadas)} atualizadas, "
           f"{len(resumo.divergentes)} com dados digitados diferentes do Mega, {resumo.fechadas_ignoradas} encerradas ou "
-          f"canceladas e {resumo.sem_tipo_ignoradas} sem tipo ignoradas.")  # fmt: skip
+          f"canceladas e {resumo.sem_tipo_ignoradas} sem tipo ignoradas. "
+          f"{len(resumo.codigos_cliente)} código(s) do cliente preenchido(s) nos desenhos.")  # fmt: skip
 
 
 if __name__ == "__main__":

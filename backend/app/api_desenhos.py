@@ -8,8 +8,9 @@ Regras:
 - Código do desenho com a revisão: digitado (vai na capa do databook e nos relatórios); o sistema sugere o que achar
   na descrição. O Mega nem sempre tem a revisão.
 - Peso (kg) e valor (R$) por peça: vazios = não cadastrados (nada é completado). Preenchem o envio para revestimento.
-- Material item: código digitado que sai nas etiquetas do lote (PDF do envio para líquido penetrante e
-  menu Gerar etiqueta).
+- Código do cliente (era "Material item"): o código do item no cliente, que no Mega é o código alternativo do produto.
+  Vem ao cadastrar, no "Atualizar do Mega" e na busca das OPs (só o que estiver vazio); pode ser digitado quando o Mega
+  não tiver. Sai nas etiquetas do lote (PDF do envio para líquido penetrante e menu Gerar etiqueta).
 - PDF: anexado pela tela. O trocado continua guardado e o caminho antigo fica na auditoria: nada é apagado.
 - "Trazer para o cadastro": os PDFs da pasta do sistema antigo (recursos/desenhos) entram uma vez, com a descrição do
   Mega (sem o Mega, a do nome do arquivo, origem "pasta") e o código do desenho achado no nome do arquivo.
@@ -53,8 +54,8 @@ def _buscar(db: Session, coditem: str) -> Desenho:
     return desenho
 
 
-def _do_mega(coditens: list[str]) -> dict[str, str]:
-    """{código: descrição} lidos no Mega. Mega desligado ou com erro: MegaIndisponivel com a mensagem para a tela."""
+def _do_mega(coditens: list[str]) -> dict[str, mega.ProdutoMega]:
+    """{código: produto} lidos no Mega. Mega desligado ou com erro: MegaIndisponivel com a mensagem para a tela."""
     try:
         return mega.ler_produtos(coditens)
     except mega.MegaIndisponivel:
@@ -79,7 +80,7 @@ def _valor(texto):
     return cadastro_desenhos.ler_numero(texto, "Valor por peça", 2, cadastro_desenhos.LIMITE_VALOR)
 
 
-def _material_item(texto: str | None) -> str:
+def _codigo_cliente(texto: str | None) -> str:
     return limpar_texto(texto or "").strip()[:40]
 
 
@@ -87,7 +88,7 @@ def _estado(d: Desenho) -> dict:
     """O que vai para a auditoria (antes e depois)."""
     return {"descricao": d.descricao, "origem_descricao": d.origem_descricao, "codigo_desenho": d.codigo_desenho,
             "arquivo": d.arquivo, "peso": cadastro_desenhos.texto_numero(d.peso),
-            "valor": cadastro_desenhos.texto_numero(d.valor), "material_item": d.material_item}  # fmt: skip
+            "valor": cadastro_desenhos.texto_numero(d.valor), "codigo_cliente": d.codigo_cliente}  # fmt: skip
 
 
 def _para_tela(db: Session, d: Desenho) -> dict:
@@ -102,16 +103,19 @@ def _marcar_alteracao(d: Desenho, ctx: Contexto) -> None:
 
 @rota.get("/desenhos/mega/{coditem}")
 def consultar_mega(coditem: str, _: Contexto = Depends(GRAVAR), db: Session = Depends(get_db)) -> dict:
-    """Para a janela "Novo desenho": a descrição do item no Mega (ou por que não deu para ler)."""
+    """Para a janela "Novo desenho": a descrição e o código do cliente do item no Mega (ou por que não deu para ler)."""
     coditem = _coditem(coditem)
     saida = {"coditem": coditem, "ja_cadastrado": cadastro_desenhos.do_item(db, coditem) is not None,
-             "mega": True, "motivo": "", "encontrado": False, "descricao": "", "sugestao_codigo": ""}  # fmt: skip
+             "mega": True, "motivo": "", "encontrado": False, "descricao": "", "sugestao_codigo": "",
+             "codigo_cliente": ""}  # fmt: skip
     try:
         achados = _do_mega([coditem])
     except mega.MegaIndisponivel as erro:
         return saida | {"mega": False, "motivo": str(erro)}
     if coditem in achados:
-        saida |= {"encontrado": True, "descricao": achados[coditem], "sugestao_codigo": _sugestao_codigo(achados[coditem])}
+        produto = achados[coditem]
+        saida |= {"encontrado": True, "descricao": produto.descricao, "sugestao_codigo": _sugestao_codigo(produto.descricao),
+                  "codigo_cliente": _codigo_cliente(produto.codigo_cliente)}  # fmt: skip
     return saida
 
 
@@ -121,7 +125,7 @@ def criar(
     codigo_desenho: str = Form(""),
     peso: str = Form(""),
     valor: str = Form(""),
-    material_item: str = Form(""),
+    codigo_cliente: str = Form(""),
     descricao: str = Form(""),
     arquivo: UploadFile | None = File(None),
     ctx: Contexto = Depends(GRAVAR),
@@ -132,14 +136,15 @@ def criar(
         raise HTTPException(409, f"O item {coditem} já tem desenho cadastrado: altere na lista.")
     numero_peso, numero_valor = _peso(peso), _valor(valor)
     try:
-        achados: dict[str, str] | None = _do_mega([coditem])
+        achados: dict[str, mega.ProdutoMega] | None = _do_mega([coditem])
         motivo = ""
     except mega.MegaIndisponivel as erro:
         achados, motivo = None, str(erro)
     if achados is not None:
         if coditem not in achados:
             raise HTTPException(422, f"O código {coditem} não existe no cadastro de produtos do Mega. Confira o código.")
-        texto, origem, lida_em = achados[coditem][:300], "mega", datetime.now(UTC)
+        texto, origem, lida_em = achados[coditem].descricao[:300], "mega", datetime.now(UTC)
+        codigo_cliente = codigo_cliente.strip() or achados[coditem].codigo_cliente
     else:
         texto, origem, lida_em = limpar_texto(descricao or "").strip()[:300], "manual", None
         if not texto:
@@ -148,7 +153,7 @@ def criar(
     desenho = Desenho(
         coditem=coditem, descricao=texto, origem_descricao=origem, descricao_lida_em=lida_em,
         codigo_desenho=limpar_texto(codigo_desenho or "").strip()[:120], peso=numero_peso, valor=numero_valor,
-        material_item=_material_item(material_item),
+        codigo_cliente=_codigo_cliente(codigo_cliente),
         criado_em=agora, criado_por=ctx.usuario.nome, alterado_em=agora, alterado_por=ctx.usuario.nome,
     )  # fmt: skip
     if arquivo is not None and arquivo.filename:
@@ -165,7 +170,7 @@ class DesenhoEntrada(BaseModel):
     codigo_desenho: str = Field("", max_length=120)
     peso: str | float | None = None
     valor: str | float | None = None
-    material_item: str | None = Field(None, max_length=40)  # None: não muda
+    codigo_cliente: str | None = Field(None, max_length=40)  # None: não muda
     # Só para descrição digitada (Mega fora do ar) ou trazida do nome do arquivo; a do Mega muda no Mega
     descricao: str | None = Field(None, max_length=300)
 
@@ -185,8 +190,8 @@ def alterar(coditem: str, corpo: DesenhoEntrada, ctx: Contexto = Depends(GRAVAR)
             desenho.descricao, desenho.origem_descricao = nova, "manual"
     desenho.codigo_desenho = limpar_texto(corpo.codigo_desenho or "").strip()[:120]
     desenho.peso, desenho.valor = numero_peso, numero_valor
-    if corpo.material_item is not None:
-        desenho.material_item = _material_item(corpo.material_item)
+    if corpo.codigo_cliente is not None:
+        desenho.codigo_cliente = _codigo_cliente(corpo.codigo_cliente)
     detalhes = diferencas(antes, _estado(desenho))
     if detalhes:
         _marcar_alteracao(desenho, ctx)
@@ -202,18 +207,21 @@ def atualizar_do_mega(coditem: str, ctx: Contexto = Depends(GRAVAR), db: Session
     try:
         achados = _do_mega([desenho.coditem])
     except mega.MegaIndisponivel as erro:
-        raise HTTPException(422, f"{erro} A descrição ficou como estava.") from None
+        raise HTTPException(422, f"{erro} O cadastro ficou como estava.") from None
     if desenho.coditem not in achados:
-        raise HTTPException(422, f"O código {desenho.coditem} não existe no cadastro de produtos do Mega: a descrição ficou como estava.")
+        raise HTTPException(422, f"O código {desenho.coditem} não existe no cadastro de produtos do Mega: o cadastro ficou como estava.")
     antes = _estado(desenho)
-    desenho.descricao, desenho.origem_descricao = achados[desenho.coditem][:300], "mega"
+    produto = achados[desenho.coditem]
+    desenho.descricao, desenho.origem_descricao = produto.descricao[:300], "mega"
     desenho.descricao_lida_em = datetime.now(UTC)
+    if produto.codigo_cliente:  # sem código alternativo no Mega, fica o digitado
+        desenho.codigo_cliente = _codigo_cliente(produto.codigo_cliente)
     detalhes = diferencas(antes, _estado(desenho))
     if detalhes:
         _marcar_alteracao(desenho, ctx)
     auditar(db, ctx, "ATUALIZAR_MEGA", "desenho", desenho.coditem, detalhes or {"descricao": "sem mudança"})
     db.commit()
-    mensagem = "Descrição atualizada pelo Mega." if detalhes else "A descrição já é a do Mega."
+    mensagem = "Item atualizado pelo Mega." if detalhes else "O item já está igual ao do Mega."
     return {"mensagem": mensagem, "desenho": _para_tela(db, desenho)}
 
 
@@ -245,11 +253,13 @@ def importar_da_pasta(ctx: Contexto = Depends(GRAVAR), db: Session = Depends(get
     agora, lida_em = agora_local(), datetime.now(UTC)
     trazidos = []
     for pdf in pendentes:
-        do_mega = pdf["coditem"] in achados
+        produto = achados.get(pdf["coditem"])
+        do_mega = produto is not None
         desenho = Desenho(
-            coditem=pdf["coditem"], descricao=(achados[pdf["coditem"]] if do_mega else pdf["descricao"])[:300],
+            coditem=pdf["coditem"], descricao=(produto.descricao if do_mega else pdf["descricao"])[:300],
             origem_descricao="mega" if do_mega else "pasta", descricao_lida_em=lida_em if do_mega else None,
             codigo_desenho=_sugestao_codigo(pdf["descricao"]), arquivo=pdf["arquivo"], nome_arquivo=pdf["nome"],
+            codigo_cliente=_codigo_cliente(produto.codigo_cliente) if do_mega else "",
             criado_em=agora, criado_por=ctx.usuario.nome, alterado_em=agora, alterado_por=ctx.usuario.nome,
         )  # fmt: skip
         db.add(desenho)

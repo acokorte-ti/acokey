@@ -22,11 +22,12 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app import desenhos as cadastro_desenhos
 from app import fluxo, parametros
 from app.config import agora_local
 from app.db import get_db
 from app.estado import estado_lotes
-from app.expedicao import cadastro_ops, cliente_curto, descricao_curta, lote_com_qtd, lote_completo, numero_previsto
+from app.expedicao import cadastro_ops, cliente_curto, descricao_curta, ler_peso, lote_com_qtd, lote_completo, numero_previsto
 from app.fluxo import NC_EM_ABERTO
 from app.historico import registrar_evento
 from app.lotes import numero_em_uso
@@ -115,6 +116,7 @@ def _itens_detalhados(db: Session, of: OrdemFaturamento) -> list[dict]:
             "lote_com_qtd": lote_com_qtd(lote.numero, lote.qtd, of.data_emissao),
             "coditem": lote.coditem or (op.coditem if op else ""), "descricao": descricao_curta(op.descricao if op else ""),
             "qtd": lote.qtd or 0, "qtd_faturada": item.qtd_faturada or 0, "volumes": item.volumes or 0,
+            "peso_liq": float(item.peso_liq or 0), "peso_bruto": float(item.peso_bruto or 0),
         })  # fmt: skip
     return linhas
 
@@ -181,12 +183,17 @@ def lotes_disponiveis(of_id: int | None = Query(None), db: Session = Depends(get
     cad = cadastro_ops(db, [lote.op for lote in lotes])
     padrao_cliente = parametros.ler(db, "cliente_nome_curto")
     hoje = agora_local().date()
+    coditens = {lote.id: (lote.coditem or getattr(cad.get((lote.op or "").strip()), "coditem", "")).strip() for lote in lotes}
+    desenhos = cadastro_desenhos.por_item(db, coditens.values())
     saida = []
     for lote in lotes:
         op = cad.get((lote.op or "").strip())
+        desenho = desenhos.get(coditens[lote.id])
         saida.append({
             "id": lote.id, "op": lote.op, "tipo": lote.tipo, "numero": lote.numero, "qtd": lote.qtd or 0,
-            "coditem": lote.coditem or (op.coditem if op else ""), "descricao": descricao_curta(op.descricao if op else ""),
+            "coditem": coditens[lote.id], "descricao": descricao_curta(op.descricao if op else ""),
+            # Peso de uma peça no cadastro de desenhos (None = não cadastrado): a tela calcula o peso líquido e o bruto
+            "peso_item": float(desenho.peso) if desenho is not None and desenho.peso is not None else None,
             "cliente": cliente_curto(db, op.cliente if op else "", padrao_cliente),
             "piv": op.piv if op else "", "pedido_cliente": op.po if op else "",
             "lote_completo": lote_completo(lote.numero, hoje), "lote_com_qtd": lote_com_qtd(lote.numero, lote.qtd, hoje),
@@ -212,7 +219,8 @@ def detalhe(of_id: int, db: Session = Depends(get_db), _: Contexto = Depends(EXP
         "itens": itens,
         "totais": {
             "qtd": sum(i["qtd"] for i in itens), "qtd_faturada": sum(i["qtd_faturada"] for i in itens),
-            "volumes": sum(i["volumes"] for i in itens),
+            "volumes": sum(i["volumes"] for i in itens), "peso_liq": round(sum(i["peso_liq"] for i in itens), 3),
+            "peso_bruto": round(sum(i["peso_bruto"] for i in itens), 3),
         },
         "pode_editar": of.status in EDITAVEL,
         "proximos": list(TRANSICOES.get(of.status, ())),
@@ -226,7 +234,10 @@ class ItemOF(BaseModel):
     lote_id: int
     qtd_faturada: int | None = None  # vazio = quantidade do lote
     volumes: int = 0
-    # Sem peso líquido e bruto: a OF não usa (pedido de 09/12/2026). As colunas ficam no banco com o que já foi gravado.
+    # Calculados na tela pelo cadastro de desenhos e editáveis (pedido de 11/12/2026). None: a tela não mandou (aberta
+    # antes da atualização), fica o que já estava gravado
+    peso_liq: float | str | None = None
+    peso_bruto: float | str | None = None
     numero_corrigido: str | None = None  # só quando a pessoa corrigiu o nº do lote na tela
 
 
@@ -267,6 +278,8 @@ def _validar(db: Session, corpo: OFEntrada) -> tuple[dict, list[tuple[ItemOF, Lo
             raise HTTPException(422, f"Os volumes do lote {lote.numero} não podem ser negativos.")
         if max(item.qtd_faturada or 0, item.volumes) > 1_000_000:
             raise HTTPException(422, f"Quantidade grande demais no lote {lote.numero}.")
+        ler_peso(item.peso_liq, lote.numero)  # recusa peso inválido antes de gravar
+        ler_peso(item.peso_bruto, lote.numero)
         novo = limpar_texto(item.numero_corrigido or "").strip()
         if not novo or novo == lote.numero:
             continue
@@ -298,11 +311,16 @@ def _corrigir_numeros(db: Session, ctx: Contexto, itens: list[tuple[ItemOF, Lote
 def _gravar_item(vinculo: OrdemFaturamentoLote, item: ItemOF, lote: Lote, ordem: int) -> None:
     vinculo.qtd_faturada = item.qtd_faturada if item.qtd_faturada is not None else (lote.qtd or 0)
     vinculo.volumes = item.volumes
+    if item.peso_liq is not None:
+        vinculo.peso_liq = ler_peso(item.peso_liq, lote.numero)
+    if item.peso_bruto is not None:
+        vinculo.peso_bruto = ler_peso(item.peso_bruto, lote.numero)
     vinculo.ordem = ordem
 
 
 def _quantidades(v: OrdemFaturamentoLote) -> dict:
-    return {"qtd_faturada": v.qtd_faturada or 0, "volumes": v.volumes or 0}
+    return {"qtd_faturada": v.qtd_faturada or 0, "volumes": v.volumes or 0, "peso_liq": str(ler_peso(v.peso_liq, "")),
+            "peso_bruto": str(ler_peso(v.peso_bruto, ""))}  # fmt: skip
 
 
 @rota.post("/faturamento", status_code=201)

@@ -81,6 +81,11 @@
   overflow-wrap: anywhere;
 }
 
+.etq-barras {
+  display: block;
+  margin: 0.5em auto 0;
+}
+
 .etq-impressao {
   display: none;
 }

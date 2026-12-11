@@ -8,7 +8,7 @@ import { api, enderecoApi, mensagemDeErro } from '../../lib/api';
 import { useAvisos } from '../../lib/avisos';
 import { dataCurta, dataHoraLocal, inteiro, TRACO } from '../../lib/formato';
 import { useCarga } from '../../lib/useCarga';
-import { ModalMotivo } from '../envios/comum';
+import { ModalMotivo, pesoBr } from '../envios/comum';
 import { SeloStatusOF } from './ListaOFs';
 import type { OFDetalhe } from './tipos';
 
@@ -161,6 +161,8 @@ export function DetalheOF() {
                 <th scope="col" className="num">Qtd lote</th>
                 <th scope="col" className="num">Qtd liberada</th>
                 <th scope="col" className="num">Volumes</th>
+                <th scope="col" className="num">Peso líq.</th>
+                <th scope="col" className="num">Peso bruto</th>
               </tr>
             </thead>
             <tbody>
@@ -184,6 +186,8 @@ export function DetalheOF() {
                   <td className="num">
                     <strong>{inteiro(i.volumes)}</strong>
                   </td>
+                  <td className="num">{pesoBr(i.peso_liq)} kg</td>
+                  <td className="num">{pesoBr(i.peso_bruto)} kg</td>
                 </tr>
               ))}
             </tbody>
@@ -195,6 +199,8 @@ export function DetalheOF() {
                 <td className="num">{inteiro(o.totais.qtd)}</td>
                 <td className="num">{inteiro(o.totais.qtd_faturada)}</td>
                 <td className="num">{inteiro(o.totais.volumes)}</td>
+                <td className="num">{pesoBr(o.totais.peso_liq)} kg</td>
+                <td className="num">{pesoBr(o.totais.peso_bruto)} kg</td>
               </tr>
             </tfoot>
           </table>

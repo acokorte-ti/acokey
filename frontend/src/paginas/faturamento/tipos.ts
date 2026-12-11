@@ -42,6 +42,8 @@ export interface LoteParaFaturar {
   qtd: number;
   coditem: string;
   descricao: string;
+  /** Peso de uma peça (kg) no cadastro de desenhos; null = não cadastrado. */
+  peso_item: number | null;
   cliente: string;
   piv: string;
   pedido_cliente: string;
@@ -68,6 +70,8 @@ export interface ItemOF {
   qtd: number;
   qtd_faturada: number;
   volumes: number;
+  peso_liq: number;
+  peso_bruto: number;
 }
 
 /** GET /faturamento/{id} */
@@ -88,7 +92,7 @@ export interface OFDetalhe {
   cancelado_por: string;
   cancelado_motivo: string;
   itens: ItemOF[];
-  totais: { qtd: number; qtd_faturada: number; volumes: number };
+  totais: { qtd: number; qtd_faturada: number; volumes: number; peso_liq: number; peso_bruto: number };
   /** Rascunho ou emitida (faturada fica travada). */
   pode_editar: boolean;
   /** Situações para onde a OF pode ir agora. */
@@ -99,6 +103,8 @@ export interface OFDetalhe {
 export interface DadosLoteOF {
   qtd_faturada: string;
   volumes: string;
+  peso_liq: string;
+  peso_bruto: string;
   /** Nº do lote como aparece no campo (começa com o número completo). */
   numero: string;
 }
@@ -116,6 +122,8 @@ export interface OFEntrada {
     lote_id: number;
     qtd_faturada: number | null;
     volumes: number;
+    peso_liq: string;
+    peso_bruto: string;
     numero_corrigido: string | null;
   }[];
 }

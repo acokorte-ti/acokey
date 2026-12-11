@@ -3,6 +3,7 @@ simulada (nenhum teste conecta no Oracle). Dados fictícios."""
 from datetime import datetime
 
 import pytest
+from conftest import desenho_exemplo
 from sqlalchemy import select
 
 from app import mega
@@ -143,6 +144,29 @@ def test_sincronizar_audita_simulacao_nao_grava_e_consulta_vazia_nao_apaga(db, m
     monkeypatch.setattr(mega, "ler", lambda itens, pivs: ([], []))
     with pytest.raises(mega.MegaIndisponivel, match="não devolveu nenhuma OP"):
         mega.sincronizar(db)
+
+
+def test_sincronizar_preenche_so_o_codigo_do_cliente_que_esta_vazio(db, monkeypatch):
+    vazio, digitado = desenho_exemplo(db, "90001"), desenho_exemplo(db, "90002", codigo_cliente="DIGITADO")
+    sem_codigo = desenho_exemplo(db, "90003")
+    pedidos = []
+
+    def produtos(codigos):
+        pedidos.append(sorted(codigos))
+        return {"90001": mega.ProdutoMega("PIN", "99001-(99002)"), "90003": mega.ProdutoMega("BOX")}
+
+    monkeypatch.setattr(mega, "ler", lambda itens, pivs: ([_op(900001)], []))
+    monkeypatch.setattr(mega, "ler_produtos", produtos)
+    assert mega.sincronizar(db, simular=True).codigos_cliente == {"90001": "99001-(99002)"}
+    db.refresh(vazio)
+    assert vazio.codigo_cliente == ""  # simulação não grava
+    mega.sincronizar(db)
+    for desenho in (vazio, digitado, sem_codigo):
+        db.refresh(desenho)
+    assert (vazio.codigo_cliente, digitado.codigo_cliente, sem_codigo.codigo_cliente) == ("99001-(99002)", "DIGITADO", "")
+    assert pedidos[-1] == ["90001", "90003"]
+    auditoria = db.scalars(select(Auditoria).where(Auditoria.acao == mega.ACAO_AUDITORIA)).all()[-1]
+    assert auditoria.detalhes["codigos_cliente"] == {"90001": "99001-(99002)"}
 
 
 def test_consultas_so_levam_inteiros_conferidos_e_termos_como_parametro(monkeypatch):

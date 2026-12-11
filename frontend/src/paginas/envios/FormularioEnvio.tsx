@@ -8,7 +8,7 @@ import { useAvisos } from '../../lib/avisos';
 import { contemTermos, inteiro } from '../../lib/formato';
 import { enterVaiParaProximo } from '../../lib/teclado';
 import { useAtrasado, useCarga } from '../../lib/useCarga';
-import { decimalDe, inteiroDe, NotaNatureza, pesoBr, QuadroEspecificacao, textoDoPeso, textoDoValor } from './comum';
+import { decimalDe, inteiroDe, NotaNatureza, pesoBr, pesoBruto, pesoLiquido, QuadroEspecificacao, textoDoPeso, textoDoValor } from './comum';
 import { SlotsFotos } from './SlotsFotos';
 import type {
   EnvioDetalhe,
@@ -60,26 +60,9 @@ function inicioDoLote(lote: LoteDisponivel): QuantidadesLote {
   return { ...VAZIO, qt_liberar: String(lote.qtd || '') };
 }
 
-/** Acréscimo sobre o peso líquido no peso bruto do revestimento (pedido de 04/12/2026). */
-const ACRESCIMO_BRUTO = 0.1;
-
-/** Peso em kg com 3 casas, sem o erro da conta em ponto flutuante (0,235 × 72 = 16,92). */
-function kg(valor: number): string {
-  return textoDoPeso(Math.round(valor * 1000) / 1000);
-}
-
-/** Peso líquido do revestimento = peso de uma peça (cadastro de desenhos) × qtd liberada (vazia = o lote todo).
- * null = o item não tem peso no cadastro: fica o que foi digitado. */
-function pesoLiquido(q: QuantidadesLote, lote: LoteDisponivel): string | null {
-  if (!lote.peso_item) return null;
-  const qtd = q.qt_liberar.trim() === '' ? lote.qtd : inteiroDe(q.qt_liberar);
-  return qtd ? kg(lote.peso_item * qtd) : '';
-}
-
-/** Peso bruto do revestimento = peso líquido + 10%. */
-function pesoBruto(q: QuantidadesLote): string {
-  const liq = decimalDe(q.peso_liq);
-  return liq ? kg(liq * (1 + ACRESCIMO_BRUTO)) : '';
+/** Peso líquido do lote pelo cadastro de desenhos (qtd liberada vazia = o lote todo). */
+function pesoDoLote(q: QuantidadesLote, lote: LoteDisponivel): string | null {
+  return pesoLiquido(lote.peso_item, q.qt_liberar.trim() === '' ? lote.qtd : inteiroDe(q.qt_liberar));
 }
 
 /** Revestimento: peso líq. (peça × qtd) e valor de uma peça vêm do cadastro de desenhos e o peso bruto é calculado.
@@ -87,9 +70,9 @@ function pesoBruto(q: QuantidadesLote): string {
 function comCadastro(q: QuantidadesLote, lote: LoteDisponivel, tipo: TipoServico | undefined): QuantidadesLote {
   if (!tipo?.preenche_pelo_cadastro) return q;
   const novo = { ...q };
-  if (!novo.peso_liq.trim()) novo.peso_liq = pesoLiquido(novo, lote) ?? '';
+  if (!novo.peso_liq.trim()) novo.peso_liq = pesoDoLote(novo, lote) ?? '';
   if (!novo.valor.trim() && lote.valor_item) novo.valor = textoDoValor(lote.valor_item);
-  if (!novo.peso_bruto.trim()) novo.peso_bruto = pesoBruto(novo);
+  if (!novo.peso_bruto.trim()) novo.peso_bruto = pesoBruto(novo.peso_liq);
   return novo;
 }
 
@@ -230,9 +213,9 @@ export function FormularioEnvio() {
       // Revestimento: mudou a qtd liberada, o peso líq. é refeito pelo cadastro; mudou a qtd ou o peso líq., o bruto
       // é recalculado (tudo pode ser alterado depois)
       if (tipoAtual?.preenche_pelo_cadastro) {
-        const liq = campo === 'qt_liberar' ? pesoLiquido(novo, lote) : null;
+        const liq = campo === 'qt_liberar' ? pesoDoLote(novo, lote) : null;
         if (liq !== null) novo.peso_liq = liq;
-        if (campo === 'qt_liberar' || campo === 'peso_liq') novo.peso_bruto = pesoBruto(novo);
+        if (campo === 'qt_liberar' || campo === 'peso_liq') novo.peso_bruto = pesoBruto(novo.peso_liq);
       }
       return { ...q, [lote.id]: novo };
     });
