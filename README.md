@@ -283,7 +283,8 @@ Qualidade. O cliente vem da OP (ou do parâmetro `cliente_nome`) e o "Material i
 Menu **Gerar etiqueta**, aberto a todos os usuários (`GET /api/etiquetas/lotes`, só leitura). A pessoa procura pelo
 número da OP e/ou do lote e a tela monta a mesma etiqueta do PDF do envio, para qualquer processo: o campo ENSAIO vem
 com o processo atual do lote e muda ao escolher outro. Todos os campos podem ser alterados, mas só para a impressão: nada é
-gravado. Campo em branco não sai na etiqueta.
+gravado. Campo em branco não sai na etiqueta. Nos processos de laboratório externo (tração/Charpy) e de revestimento
+(fosfato/oxidação negra), a etiqueta sai sem o cliente.
 
 A impressão é a do navegador (`@page` no tamanho da etiqueta, margem zero), pelo driver da Zebra instalado no computador; a
 letra se ajusta ao maior tamanho que couber. A pessoa escolhe a quantidade (uma etiqueta por página, até 500), a largura e a

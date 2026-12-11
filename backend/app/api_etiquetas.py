@@ -33,16 +33,19 @@ ENSAIOS = {
     "embalagem": "EMBALAGEM",
 }
 ENSAIOS_POR_TIPO = {"ARK": {"lab_ext": "IMPACTO CHARPY", "fosfato": "OXIDAÇÃO NEGRA"}}
+# Processos feitos por prestador externo em que a etiqueta sai sem o cliente (pedido de 11/12/2026)
+SEM_CLIENTE = frozenset({"lab_ext", "fosfato"})
 # Limites em milímetros (os mesmos da tela); valor fora disso no parâmetro vale o padrão. A impressora é uma Zebra ZT230,
 # que imprime no máximo 104 mm de largura.
 TAMANHO_MIN = 20
 TAMANHO_MAX = {"etiqueta_largura_mm": 104, "etiqueta_altura_mm": 300}
 
 
-def processos(tipo: str) -> list[dict[str, str]]:
-    """Processos pelos quais o tipo de chaveta passa, na ordem, com o texto que vai no campo ENSAIO."""
+def processos(tipo: str) -> list[dict]:
+    """Processos pelos quais o tipo de chaveta passa, na ordem, com o texto que vai no campo ENSAIO e se o cliente sai."""
     proprios = ENSAIOS_POR_TIPO.get(tipo, {})
-    return [{"chave": e.chave, "nome": e.nome_de(tipo), "ensaio": proprios.get(e.chave, ENSAIOS[e.chave])}
+    return [{"chave": e.chave, "nome": e.nome_de(tipo), "ensaio": proprios.get(e.chave, ENSAIOS[e.chave]),
+             "sem_cliente": e.chave in SEM_CLIENTE}
             for e in fluxo.ETAPAS if e.abrivel(tipo)]  # fmt: skip
 
 

@@ -80,6 +80,9 @@ function Editor({ lote, padrao }: { lote: LoteEtiqueta; padrao: Tamanho }) {
   const larguraMm = milimetros(largura, LARGURA_MAX);
   const alturaMm = milimetros(altura, ALTURA_MAX);
   const copias = quantas(quantidade);
+  // Nos processos de prestador externo o cliente não sai; o texto fica guardado para o caso de trocar de processo
+  const semCliente = lote.processos.some((p) => p.chave === processo && p.sem_cliente);
+  const campos = semCliente ? CAMPOS.filter(([chave]) => chave !== 'cliente') : CAMPOS;
   const mudou = processo !== lote.processo || CAMPOS.some(([chave]) => dados[chave] !== inicial[chave]);
 
   useEffect(() => {
@@ -125,7 +128,7 @@ function Editor({ lote, padrao }: { lote: LoteEtiqueta; padrao: Tamanho }) {
               ))}
             </select>
           </Campo>
-          {CAMPOS.map(([chave, rotulo]) => (
+          {campos.map(([chave, rotulo]) => (
             <Campo key={chave} rotulo={rotulo} para={`etq-${chave}`} classe="col-2">
               <input
                 id={`etq-${chave}`}
@@ -137,13 +140,15 @@ function Editor({ lote, padrao }: { lote: LoteEtiqueta; padrao: Tamanho }) {
               />
             </Campo>
           ))}
-          <p className="dica col-4">Campo em branco não sai na etiqueta.</p>
+          <p className="dica col-4">
+            Campo em branco não sai na etiqueta.{semCliente && ' Neste processo, o cliente também não sai.'}
+          </p>
         </div>
 
         <div className="etq-saida">
           <h3>Como vai sair</h3>
           <EtiquetaZebra
-            dados={dados}
+            dados={semCliente ? { ...dados, cliente: '' } : dados}
             largura={larguraMm ?? lembrado.largura}
             altura={alturaMm ?? lembrado.altura}
             quantidade={copias ?? 1}

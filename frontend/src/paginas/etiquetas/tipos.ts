@@ -18,6 +18,8 @@ export interface Processo {
   nome: string;
   /** Texto do campo ENSAIO quando o processo é escolhido. */
   ensaio: string;
+  /** Processo de prestador externo: o cliente não sai na etiqueta. */
+  sem_cliente: boolean;
 }
 
 export interface LoteEtiqueta {

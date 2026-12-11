@@ -92,6 +92,12 @@ def test_processos_de_cada_tipo():
     assert ark["lab_ext"] == "IMPACTO CHARPY" and ark["fosfato"] == "OXIDAÇÃO NEGRA"
 
 
+def test_laboratorio_e_revestimento_saem_sem_o_cliente():
+    """Vão para prestador externo: a tela tira o campo Cliente da etiqueta nesses dois processos, em qualquer tipo."""
+    for tipo in ("PIN", "BOX", "ARK"):
+        assert {p["chave"] for p in processos(tipo) if p["sem_cliente"]} == {"lab_ext", "fosfato"}, tipo
+
+
 def test_tamanho_da_etiqueta_vem_dos_parametros_e_valor_invalido_vale_o_padrao(cliente, admin, db):
     _base(db)
 
