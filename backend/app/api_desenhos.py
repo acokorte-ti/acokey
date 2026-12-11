@@ -8,7 +8,7 @@ Regras:
 - Código do desenho com a revisão: digitado (vai na capa do databook e nos relatórios); o sistema sugere o que achar
   na descrição. O Mega nem sempre tem a revisão.
 - Peso (kg) e valor (R$) por peça: vazios = não cadastrados (nada é completado). Preenchem o envio para revestimento.
-- Material item: código digitado que sai na etiqueta de cada lote no PDF do envio a prestador (pedido de 09/12/2026).
+- Material item: código digitado que sai na etiqueta do lote no PDF do envio para líquido penetrante (09/12/2026).
 - PDF: anexado pela tela. O trocado continua guardado e o caminho antigo fica na auditoria: nada é apagado.
 - "Trazer para o cadastro": os PDFs da pasta do sistema antigo (recursos/desenhos) entram uma vez, com a descrição do
   Mega (sem o Mega, a do nome do arquivo, origem "pasta") e o código do desenho achado no nome do arquivo.

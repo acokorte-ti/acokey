@@ -10,10 +10,9 @@ from PIL import Image
 from sqlalchemy import select
 
 from app import parametros
-from app.api_envios import envios_sem_retorno
+from app.api_envios import TIPOS_ENVIO, envios_sem_retorno, tipo_compativel
 from app.config import agora_local
 from app.models import Auditoria, EnvioPrestador, EnvioPrestadorFoto, EspecificacaoTipo, Evento, OrdemProducao, Prestador, Registro
-from app.pdf_expedicao import ensaio_da_etiqueta
 
 ANO = agora_local().year
 HOJE = agora_local().date()
@@ -266,30 +265,54 @@ def test_fotos_entram_saem_com_motivo_e_aparecem_no_pdf(cliente, admin, db, past
     assert removida.removido_motivo == "Foto tremida" and (pasta_arquivos / removida.arquivo).is_file()  # o arquivo fica
 
 
-def test_pdf_do_envio_so_cita_o_cliente_na_etiqueta_do_lote(cliente, admin, db):
+def _texto_do_pdf(cliente, envio_id) -> str:
+    r = cliente.get(f"/api/envios/{envio_id}/pdf")
+    assert r.status_code == 200 and r.headers["content-type"] == "application/pdf" and r.content.startswith(b"%PDF")
+    with pymupdf.open(stream=r.content, filetype="pdf") as documento:
+        return "\n".join(p.get_text() for p in documento)
+
+
+def test_pdf_do_envio_nunca_cita_o_cliente(cliente, admin, db):
     lote = _base(db)
-    desenho_exemplo(db, "123456", material_item="99001")
     parametros.gravar(db, "cliente_nome", "CLIENTE EXEMPLO", "admin")
     parametros.gravar(db, "cliente_nome_curto", "EXEMPLO", "admin")
     parametros.gravar(db, "especificacao_codigo", "ESP-0001 rev.1", "admin")
     db.commit()
     envio_id = cliente.post("/api/envios", json=_corpo([lote.id]), headers=_h(admin)).json()["id"]
-    r = cliente.get(f"/api/envios/{envio_id}/pdf")
-    assert r.status_code == 200 and r.headers["content-type"] == "application/pdf" and r.content.startswith(b"%PDF")
-    with pymupdf.open(stream=r.content, filetype="pdf") as documento:
-        texto = "\n".join(p.get_text() for p in documento)
+    texto = _texto_do_pdf(cliente, envio_id)
     for esperado in ("SOLICITAÇÃO DE ENVIO A PRESTADOR EXTERNO", f"EP-{ANO}-001", "LAB EXEMPLO ENSAIOS", "Norma: ESP-0001 rev.1",
                      "CP Tração", "CP Impacto Charpy", "517–655 MPa", "ASTM A370", "ASTM E23", "Recebido pelo prestador",
                      "AçoKorte Indústria Metalúrgica e Comércio", "Natureza do envio"):  # fmt: skip
         assert esperado in texto, esperado
-    # O corpo do comprovante não cita o cliente final; a etiqueta de cada lote, no fim, cita (decisão de 09/12/2026)
-    corpo, etiquetas = " ".join(texto.split()).split("Etiquetas de identificação (1)")
-    assert "CLIENTE" not in corpo and "EXEMPLO LTDA" not in corpo
+    assert "CLIENTE" not in texto and "EXEMPLO LTDA" not in texto
+    assert db.scalar(select(Auditoria).where(Auditoria.acao == "GERAR_PDF")) is not None
+
+
+def test_etiqueta_com_o_cliente_so_no_liquido_penetrante(cliente, admin, db):
+    """Decisões da Qualidade de 09 e 11/12/2026."""
+    lote = _base(db)
+    desenho_exemplo(db, "123456", material_item="99001")
+    parametros.gravar(db, "cliente_nome", "CLIENTE EXEMPLO", "admin")
+    db.commit()
+
+    def pdf_do(tipo):
+        r = cliente.post("/api/envios", json=_corpo([lote.id], tipo=tipo), headers=_h(admin))
+        assert r.status_code == 201, r.text
+        return " ".join(_texto_do_pdf(cliente, r.json()["id"]).split())
+
+    for tipo in TIPOS_ENVIO:
+        if tipo == "NDT - líquido penetrante" or not tipo_compativel(tipo, lote.tipo):
+            continue
+        texto = pdf_do(tipo)
+        assert "Recebido pelo prestador" in texto and "não substitui" in texto.lower(), tipo
+        assert "Etiquetas de identificação" not in texto and "CLIENTE" not in texto and "EXEMPLO LTDA" not in texto, tipo
+
+    corpo, etiquetas = pdf_do("NDT - líquido penetrante").split("Etiquetas de identificação (1)")
+    assert "CLIENTE" not in corpo and "EXEMPLO LTDA" not in corpo  # o corpo do comprovante continua sem o cliente
     for esperado in ("Cliente: CLIENTE EXEMPLO LTDA", "Lote Trat. Térmico: 26-4-900001 (72 Peças)", "Qde. Lote: 72 Peças",
                      "Cód. Item: 123456", "Produto: PIN 18", "Material Item: 99001", "MATERIAL: SC 4330",
-                     "ENSAIO: TRAÇÃO + CHARPY"):  # fmt: skip
+                     "ENSAIO: LÍQUIDO PENETRANTE"):  # fmt: skip
         assert esperado in etiquetas, esperado
-    assert db.scalar(select(Auditoria).where(Auditoria.acao == "GERAR_PDF")) is not None
 
 
 def _modelo_docx(caminho, quadro_da_foto=False):
@@ -469,9 +492,3 @@ def test_revestimento_traz_peso_e_valor_do_cadastro_de_desenhos_e_o_pdf_mostra_o
         texto = "\n".join(p.get_text() for p in documento)
     for esperado in ("Valor unit.", "R$ 12,50", "16,92 kg", "18,612 kg"):
         assert esperado in texto, esperado
-
-
-def test_ensaio_da_etiqueta_vem_do_tipo_de_servico():
-    assert [ensaio_da_etiqueta(t) for t in ("NDT - líquido penetrante", "Ensaio de tração", "Ensaio Charpy",
-                                            "Ensaio de tração + Charpy", "Revestimento oxidação negra", "")] == [
-        "LÍQUIDO PENETRANTE", "TRAÇÃO", "CHARPY", "TRAÇÃO + CHARPY", "REVESTIMENTO OXIDAÇÃO NEGRA", "—"]  # fmt: skip

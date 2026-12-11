@@ -15,8 +15,8 @@ from app.models import Parametro
 PADROES: dict[str, tuple[str, str]] = {
     "empresa_razao_social": ("AçoKorte Indústria Metalúrgica e Comércio", "Razão social nos documentos (sem 'Ltda.', sem CNPJ)"),
     "empresa_endereco": ("", "Endereço da fábrica nos documentos"),
-    "cliente_nome": ("", "Nome do cliente final. Em documentos INTERNOS e na etiqueta do PDF de envio a prestador, quando a OP "
-                     "não tem o cliente"),
+    "cliente_nome": ("", "Nome do cliente final. Em documentos INTERNOS e na etiqueta do envio para líquido penetrante, quando "
+                     "a OP não tem o cliente"),
     "cliente_nome_curto": ("", "Nome curto do cliente final (ex.: no topo das telas e na OF)"),
     "especificacao_codigo": ("", "Código e revisão da especificação técnica do cliente, como deve sair nos documentos"),
     "laser_formato": ("{ano}T{tri}-C{corrida}-L{lote}-{seq:03d}", "Formato do código gravado a laser em cada peça"),

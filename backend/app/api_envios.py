@@ -305,7 +305,7 @@ def dados_envio(db: Session, envio: EnvioPrestador) -> dict:
             "lote_id": lote.id, "op": lote.op, "tipo": lote.tipo, "numero": lote.numero, "qtd": lote.qtd or 0,
             "coditem": coditens[lote.id],
             "cliente": cliente_curto(db, op.cliente if op else "", padrao_cliente),
-            # Nome completo e "material item": só para a etiqueta do PDF (decisão de 09/12/2026)
+            # Nome completo e "material item": só para a etiqueta do PDF, no líquido penetrante (decisão da Qualidade)
             "cliente_nome": ((op.cliente if op else "") or padrao_nome).strip(),
             "material_item": desenho.material_item if desenho is not None else "",
             "descricao": descricao_curta(op.descricao if op else ""), "material": material(lote.tipo),
@@ -761,7 +761,7 @@ def arquivo_foto(foto_id: int, db: Session = Depends(get_db), _: Contexto = Depe
 
 @rota.get("/envios/{envio_id}/pdf")
 def pdf(envio_id: int, db: Session = Depends(get_db), ctx: Contexto = Depends(EXPEDICAO)) -> Response:
-    """Comprovante interno do envio. Pode ir junto com o material: o cliente final só vai nas etiquetas do fim."""
+    """Comprovante interno do envio. Pode ir junto com o material: o cliente só vai nas etiquetas do líquido penetrante."""
     envio = _buscar_envio(db, envio_id)
     conteudo = pdf_envio(db, dados_envio(db, envio))
     auditar(db, ctx, "GERAR_PDF", "envio_prestador", envio.id, {"numero": envio.numero})

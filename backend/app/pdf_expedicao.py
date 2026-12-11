@@ -2,14 +2,13 @@
 
 Mesma estrutura, textos e cálculos do sistema antigo (legado/app.py: _gerar_pdf_envio_prestador e _gerar_pdf_of).
 Regras que não podem quebrar:
-- O comprovante do envio pode sair junto com o material. O corpo dele não cita o cliente final; a exceção é a
-  etiqueta de cada lote no fim da página (cliente, lote, item, material e ensaio), por decisão de 09/12/2026. O
-  código da especificação vem do parâmetro `especificacao_codigo`.
+- O comprovante do envio pode sair junto com o material e não cita o cliente final. A exceção é a etiqueta de cada
+  lote no fim da página (cliente, lote, item, material e ensaio), que só sai no líquido penetrante (decisões de 09 e
+  11/12/2026). O código da especificação vem do parâmetro `especificacao_codigo`.
 - A OF é documento INTERNO: cita o cliente (o digitado na OF ou, sem ele, o parâmetro `cliente_nome`).
 - Toda tabela da página tem a mesma largura total (LARGURA_UTIL = 186 mm).
 """
 import io
-import re
 from datetime import date, datetime
 from xml.sax.saxutils import escape
 
@@ -298,10 +297,8 @@ def _fotos(db: Session, e: _Estilos, dados: dict) -> list:
     return [Paragraph(f"<b>{_t(dados['rotulo_fotos'])}</b>", e.secao), tabela, Spacer(1, 2 * mm)]
 
 
-def ensaio_da_etiqueta(tipo_servico: str) -> str:
-    """'NDT - líquido penetrante' -> 'LÍQUIDO PENETRANTE'; 'Ensaio de tração + Charpy' -> 'TRAÇÃO + CHARPY'."""
-    texto = re.sub(r"^\s*(NDT\s*-\s*|Ensaio\s+(de\s+)?)", "", tipo_servico or "", flags=re.IGNORECASE).strip()
-    return texto.upper() or "—"
+# Serviços que levam etiqueta -> texto do campo ENSAIO. Os outros saem sem etiqueta (e sem o cliente) no PDF.
+ENSAIO_DA_ETIQUETA = {"NDT - líquido penetrante": "LÍQUIDO PENETRANTE"}
 
 
 def _etiqueta(e: _Estilos, item: dict, ensaio: str, referencia: date | None) -> Table:
@@ -334,8 +331,10 @@ def _etiqueta(e: _Estilos, item: dict, ensaio: str, referencia: date | None) -> 
 
 
 def _etiquetas(e: _Estilos, dados: dict) -> list:
-    """Uma etiqueta por lote, duas por linha (91 mm + 4 mm de respiro + 91 mm = 186 mm)."""
-    ensaio = ensaio_da_etiqueta(dados["tipo_servico"])
+    """Uma etiqueta por lote, duas por linha (91 mm + 4 mm de respiro + 91 mm = 186 mm), só no líquido penetrante."""
+    ensaio = ENSAIO_DA_ETIQUETA.get(dados["tipo_servico"])
+    if ensaio is None:
+        return []
     referencia = dados.get("data_emissao") or (dados["criado_em"].date() if dados.get("criado_em") else None)
     caixas = [_etiqueta(e, item, ensaio, referencia) for item in dados["itens"]]
     if not caixas:
@@ -352,7 +351,7 @@ def _etiquetas(e: _Estilos, dados: dict) -> list:
 
 def pdf_envio(db: Session, dados: dict) -> bytes:
     """Comprovante interno do envio (não substitui a solicitação no modelo oficial do prestador). O cliente final só
-    aparece nas etiquetas do fim (decisão de 09/12/2026)."""
+    aparece nas etiquetas do fim, e só no líquido penetrante (decisões de 09 e 11/12/2026)."""
     e = _Estilos()
     razao = parametros.ler(db, "empresa_razao_social")
     saida, doc = _documento(f"Envio {dados['numero']}", razao)
@@ -389,7 +388,10 @@ def pdf_envio(db: Session, dados: dict) -> bytes:
     ]], colWidths=[LARGURA_UTIL / 2] * 2)  # fmt: skip
     assinaturas.setStyle(TableStyle([("LEFTPADDING", (0, 0), (-1, -1), 6), ("RIGHTPADDING", (0, 0), (-1, -1), 6),
                                      ("VALIGN", (0, 0), (-1, -1), "TOP")]))  # fmt: skip
-    st += [assinaturas, Spacer(1, 6 * mm), *_etiquetas(e, dados), Spacer(1, 2 * mm),
+    etiquetas = _etiquetas(e, dados)
+    if etiquetas:
+        etiquetas = [Spacer(1, 6 * mm), *etiquetas]
+    st += [assinaturas, *etiquetas, Spacer(1, 2 * mm),
            Paragraph("Este comprovante é um registro interno da AçoKorte para rastreabilidade do envio. Não substitui a "
                      "solicitação formal do laboratório/revestedor, que é preenchida e enviada no modelo oficial do "
                      "prestador.", e.nota)]  # fmt: skip

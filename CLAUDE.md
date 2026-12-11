@@ -43,7 +43,7 @@ Padrão de referência dos sistemas internos: `..\manut-mtbf-mttr\` (mais comple
   perguntar. A carga bloqueia se um limite não for número.
 - **Nunca citar o cliente final em documento que pode sair da empresa** (ex.: PDF para prestador externo).
   Documento interno (ex.: Ordem de Faturamento) pode. O nome está em `legado/CLAUDE.md`. Única exceção, decidida
-  pela Qualidade em 09/12/2026: a etiqueta de cada lote no fim do PDF do envio a prestador cita o cliente.
+  pela Qualidade em 09/12/2026: a etiqueta de cada lote no PDF do envio para líquido penetrante cita o cliente.
 - **Nunca "arrumar" código de documento oficial** (ex.: `FOR-TT-IS.8.5-06-8`): copiar exatamente.
 - Razão social nos documentos novos: "AçoKorte Indústria Metalúrgica e Comércio" (sem "Ltda.", sem CNPJ).
 - "Enviado-DB" (databook mandado ao cliente) ≠ saída física do lote (Ordem de Faturamento). Não misturar.

@@ -271,7 +271,7 @@ faltar documento, nada é anexado. Os limites vêm sempre do certificado (nada �
 refaz a conta (`backend/app/certificado_quimico.py`) e grava a tabela conferida no anexo (`composicao`). Corrida
 antiga sem certificado conferido: para anexar mais documentos, mande o certificado junto.
 
-**Envio a prestador:** o PDF ganhou, abaixo das assinaturas, uma etiqueta por lote (cliente, lote do TT com a
-quantidade, qtd liberada, código do item, produto, material item, material e ensaio). O corpo do comprovante
-continua sem o cliente final; a etiqueta cita, por decisão da Qualidade. O cliente vem da OP (ou do parâmetro
-`cliente_nome`) e o "Material item" é digitado no cadastro de desenhos (Editar do desenho).
+**Envio a prestador:** só no serviço "NDT - líquido penetrante", o PDF tem, abaixo das assinaturas, uma etiqueta por
+lote (cliente, lote do TT com a quantidade, qtd liberada, código do item, produto, material item, material e ensaio).
+O corpo do comprovante e o PDF dos outros serviços continuam sem o cliente final; a etiqueta cita, por decisão da
+Qualidade. O cliente vem da OP (ou do parâmetro `cliente_nome`) e o "Material item" é digitado no cadastro de desenhos (Editar do desenho).
