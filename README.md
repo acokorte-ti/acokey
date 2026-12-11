@@ -197,9 +197,10 @@ O sistema novo já funciona assim; cada item pode ser revertido se a Qualidade p
 5. **Lote cancelado** tem o número trocado por `<número>-CANC<id>`, para o número voltar a ficar livre (o original
    fica na linha do tempo e na auditoria).
 6. **Tirar um lote de uma carga de TT, envio ou OF** em edição apaga só o vínculo (com antes/depois na auditoria).
-7. **Modelo do laboratório (.docx):** só as células marcadas "Preencher" são preenchidas (data e identificação).
-   Material, ensaio e norma são texto fixo do modelo; para o sistema preenchê-los, marque essas células como
-   "Preencher" no modelo.
+7. **Modelos do laboratório (.docx):** um para tração e outro para Charpy, escolhidos pelo tipo de serviço do envio
+   (`recursos/modelos/modelo_tracao.docx` e `modelo_charpy.docx`, fora do Git). Só as células marcadas "Preencher"
+   (data, OPs e foto) e o contato mudam. Material, ensaio e norma são texto fixo de SC 4330: com lote ARK, o
+   documento não sai, até a Qualidade definir o modelo do ARK.
 8. **Reabrir NC e corrigir dureza** exigem "pode aprovar" (o antigo exigia só o módulo Qualidade).
 
 ## Mega (ERP, somente leitura)

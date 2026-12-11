@@ -9,10 +9,12 @@ Diferenças em relação ao antigo:
 - número EP-AAAA-NNN reservado sem duplicidade (numeracao.py), e não "maior + 1";
 - "Excluir" virou cancelar com motivo (nada é apagado); foto removida fica marcada, com motivo;
 - quem registra é o usuário logado ("responsável pelo envio" continua como informação extra);
-- o modelo .docx do laboratório não depende mais do nome do prestador no código: parâmetros
-  `modelo_ensaio_prestador` (trecho do nome) e `modelo_ensaio_arquivo` (arquivo em recursos/modelos/).
+- os modelos .docx do laboratório (um de tração, um de Charpy) não dependem do nome do prestador no código: parâmetros
+  `modelo_ensaio_prestador` (trecho do nome) e `modelo_ensaio_arquivo_<ensaio>` (arquivo em recursos/modelos/).
 """
 from datetime import date
+from pathlib import Path
+from typing import Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import Response
@@ -44,7 +46,8 @@ from app.historico import registrar_evento
 from app.modelo_ensaio import (
     arquivo_modelo,
     imagem_para_docx,
-    modelo_disponivel,
+    impedimento,
+    modelos_do_envio,
     preencher_modelo,
     prestador_usa_modelo,
     previa_modelo,
@@ -345,10 +348,10 @@ def dados_envio(db: Session, envio: EnvioPrestador) -> dict:
         "especificacao": envio.spec_snapshot or [],
         "norma_codigo": parametros.ler(db, "especificacao_codigo"),
         "fotos": [{"id": f.id, "nome": f.nome, "quando": f.quando, "legenda": f.legenda} for f in fotos],
-        "modelo_ensaio": modelo_disponivel(db, envio.prestador),
         "modelo_rotulo": rotulo_modelo(db),
         "pode_editar": envio.status != "cancelado",
     })  # fmt: skip
+    dados["modelos_ensaio"] = modelos_do_envio(db, dados)
     return dados
 
 
@@ -770,36 +773,47 @@ def pdf(envio_id: int, db: Session = Depends(get_db), ctx: Contexto = Depends(EX
     return Response(conteudo, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{nome}"'})
 
 
-def _modelo_do_envio(db: Session, envio: EnvioPrestador):
-    if not prestador_usa_modelo(db, envio.prestador):
+def _modelo_do_envio(db: Session, dados: dict, ensaio: str) -> Path:
+    """O arquivo do modelo do ensaio, se este envio pode gerar o documento."""
+    if not prestador_usa_modelo(db, dados["prestador"]):
         raise HTTPException(409, "O modelo de requisição de ensaio só vale para o laboratório configurado nos parâmetros.")
-    caminho = arquivo_modelo(db)
+    if not dados[f"mostrar_{ensaio}"]:
+        raise HTTPException(409, "Este envio não tem esse ensaio. Confira o tipo de serviço do envio.")
+    caminho = arquivo_modelo(db, ensaio)
     if caminho is None:
         raise HTTPException(404, "O modelo de requisição de ensaio não foi encontrado no servidor. Avise o administrador.")
+    motivo = impedimento(dados, ensaio)
+    if motivo:
+        raise HTTPException(409, motivo)
     return caminho
 
 
+Ensaio = Literal["tracao", "charpy"]
+
+
 @rota.get("/envios/{envio_id}/modelo-ensaio/previa")
-def previa_modelo_ensaio(envio_id: int, db: Session = Depends(get_db), _: Contexto = Depends(EXPEDICAO)) -> dict:
-    """O que a janela "Preencher modelo" mostra para conferir: data, identificação da amostra e as fotos dos CPs."""
-    envio = _buscar_envio(db, envio_id)
-    _modelo_do_envio(db, envio)
-    dados = dados_envio(db, envio)
-    return previa_modelo(db, dados) | {"fotos": dados["fotos"], "rotulo": rotulo_modelo(db)}
+def previa_modelo_ensaio(envio_id: int, ensaio: Ensaio, db: Session = Depends(get_db), _: Contexto = Depends(EXPEDICAO)) -> dict:
+    """O que a janela "Preencher modelo" mostra para conferir: data, contato, identificação da amostra e as fotos dos CPs."""
+    dados = dados_envio(db, _buscar_envio(db, envio_id))
+    return previa_modelo(db, _modelo_do_envio(db, dados, ensaio), dados, ensaio)
 
 
 class ModeloEntrada(BaseModel):
+    ensaio: Ensaio
     data: date | None = None
+    contato: str | None = Field(default=None, max_length=120)
     identificacao: str | None = Field(default=None, max_length=2000)
+    quantidade: str | None = Field(default=None, max_length=120)  # texto embaixo das OPs; "" = sem o texto
     foto_id: int | None = None  # foto dos corpos de prova do envio; sem ela, fica a imagem do modelo
 
 
 @rota.post("/envios/{envio_id}/modelo-ensaio")
 def modelo_ensaio(envio_id: int, corpo: ModeloEntrada, db: Session = Depends(get_db), ctx: Contexto = Depends(EXPEDICAO)) -> Response:
-    """Modelo .docx de requisição de ensaio do laboratório, com as células "Preencher" preenchidas (data e
-    identificação conferidas na tela) e a foto do corpo de prova escolhida no lugar da imagem do modelo."""
+    """Modelo .docx de requisição do ensaio (tração ou Charpy) do laboratório, com as células "Preencher" preenchidas
+    (o que foi conferido na tela) e a foto do corpo de prova escolhida no lugar da imagem do modelo."""
     envio = _buscar_envio(db, envio_id)
-    caminho = _modelo_do_envio(db, envio)
+    dados = dados_envio(db, envio)
+    caminho = _modelo_do_envio(db, dados, corpo.ensaio)
     foto, jpeg = None, None
     if corpo.foto_id is not None:
         foto = db.get(EnvioPrestadorFoto, corpo.foto_id)
@@ -816,14 +830,18 @@ def modelo_ensaio(envio_id: int, corpo: ModeloEntrada, db: Session = Depends(get
     if corpo.identificacao is not None:
         identificacao = limpar_texto(corpo.identificacao).replace("\r\n", "\n").replace("\r", "\n").strip()
     try:
-        conteudo = preencher_modelo(db, caminho, dados_envio(db, envio), data=corpo.data, identificacao=identificacao, foto=jpeg)
+        conteudo = preencher_modelo(
+            db, caminho, dados, corpo.ensaio, data=corpo.data, identificacao=identificacao, foto=jpeg,
+            contato=limpar_texto(corpo.contato or "").strip(),
+            quantidade=limpar_texto(corpo.quantidade).strip() if corpo.quantidade is not None else None,
+        )  # fmt: skip
     except ValueError as erro:  # o modelo não tem o campo da imagem do corpo de prova
         raise HTTPException(422, str(erro)) from erro
-    detalhes ={"numero": envio.numero, "modelo": caminho.name, "foto": foto.nome if foto else None,
+    detalhes = {"numero": envio.numero, "ensaio": corpo.ensaio, "modelo": caminho.name, "foto": foto.nome if foto else None,
                 "data": corpo.data.isoformat() if corpo.data else None}  # fmt: skip
     auditar(db, ctx, "GERAR_DOCX", "envio_prestador", envio.id, detalhes)
     db.commit()
-    nome = f"Requisicao_ensaio_{envio.numero}.docx"
+    nome = f"Requisicao_ensaio_{corpo.ensaio}_{envio.numero}.docx"
     return Response(
         conteudo,
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",

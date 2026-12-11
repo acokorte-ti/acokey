@@ -172,18 +172,31 @@ export interface EnvioDetalhe extends EnvioResumo {
   especificacao: EspecificacaoTipo[];
   norma_codigo: string;
   fotos: FotoEnvio[];
-  /** O botão do modelo .docx do laboratório aparece. */
-  modelo_ensaio: boolean;
+  /** Modelos .docx do laboratório que este envio pode gerar: um botão para cada. */
+  modelos_ensaio: ModeloEnsaio[];
   /** Nome do laboratório no botão (em maiúsculas), do parâmetro modelo_ensaio_prestador. */
   modelo_rotulo: string;
   pode_editar: boolean;
 }
 
-/** GET /envios/{id}/modelo-ensaio/previa: o que a janela do modelo mostra para conferir. */
+export interface ModeloEnsaio {
+  ensaio: 'tracao' | 'charpy';
+  /** "Tração" ou "Charpy". */
+  nome: string;
+  /** Por que o documento não pode sair; vazio = pode. */
+  impedimento: string;
+}
+
+/** GET /envios/{id}/modelo-ensaio/previa?ensaio=: o que a janela do modelo mostra para conferir. */
 export interface PreviaModelo {
   /** AAAA-MM-DD (emissão ou envio); null se o envio não tiver data. */
   data: string | null;
+  /** O nome que está no modelo; null se o modelo não tem o campo. */
+  contato: string | null;
+  /** Uma OP por linha. */
   identificacao: string;
+  /** Texto embaixo das OPs (quantidade de CPs); null se o modelo deste ensaio não tem esse texto. */
+  quantidade: string | null;
   fotos: FotoEnvio[];
   rotulo: string;
 }

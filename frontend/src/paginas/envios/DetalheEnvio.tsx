@@ -11,13 +11,13 @@ import { useCarga } from '../../lib/useCarga';
 import { ModalMotivo, moedaBr, NotaNatureza, pesoBr, QuadroEspecificacao, SeloDias, SeloStatusEnvio } from './comum';
 import { ModalModeloLaboratorio } from './ModeloLaboratorio';
 import { SlotsFotos } from './SlotsFotos';
-import type { EnvioDetalhe, FotoEnvio } from './tipos';
+import type { EnvioDetalhe, FotoEnvio, ModeloEnsaio } from './tipos';
 
 type Acao =
   | { tipo: 'retornado' }
   | { tipo: 'cancelar' }
   | { tipo: 'reabrir' }
-  | { tipo: 'modelo' }
+  | { tipo: 'modelo'; modelo: ModeloEnsaio }
   | { tipo: 'remover-foto'; foto: FotoEnvio }
   | null;
 
@@ -189,12 +189,9 @@ export function DetalheEnvio() {
       Gerar PDF do envio<span className="so-leitor"> (abre em outra aba)</span>
     </a>
   );
-  // Modelo .docx do laboratório (parâmetros): abre a janela para conferir data, identificação e foto do CP
-  const botaoModelo = e.modelo_ensaio && e.status !== 'cancelado' && (
-    <button type="button" className="botao" onClick={() => setAcao({ tipo: 'modelo' })}>
-      Preencher modelo {e.modelo_rotulo || 'do laboratório'} (.docx)
-    </button>
-  );
+  // Modelos .docx do laboratório (parâmetros), um por ensaio: abrem a janela para conferir os campos e a foto do CP
+  const modelos = e.status === 'cancelado' ? [] : e.modelos_ensaio;
+  const rotuloModelo = e.modelo_rotulo || 'do laboratório';
 
   return (
     <>
@@ -360,11 +357,29 @@ export function DetalheEnvio() {
               </button>
             </>
           )}
-          {botaoModelo}
+          {modelos.map((m) => (
+            <button
+              key={m.ensaio}
+              type="button"
+              className="botao"
+              disabled={m.impedimento !== ''}
+              aria-describedby={m.impedimento ? `env-impedimento-${m.ensaio}` : undefined}
+              onClick={() => setAcao({ tipo: 'modelo', modelo: m })}
+            >
+              Preencher modelo {rotuloModelo} {m.nome} (.docx)
+            </button>
+          ))}
           <Link className="botao botao-fantasma" to="/envios">
             ← Voltar
           </Link>
         </div>
+        {modelos
+          .filter((m) => m.impedimento)
+          .map((m) => (
+            <p key={m.ensaio} id={`env-impedimento-${m.ensaio}`} className="dica">
+              {m.impedimento}
+            </p>
+          ))}
       </section>
 
       {acao?.tipo === 'retornado' && (
@@ -400,7 +415,8 @@ export function DetalheEnvio() {
         <ModalModeloLaboratorio
           envioId={e.id}
           numero={e.numero}
-          rotulo={e.modelo_rotulo || 'do laboratório'}
+          ensaio={acao.modelo.ensaio}
+          rotulo={`${rotuloModelo} ${acao.modelo.nome}`}
           hoje={hojeLocal()}
           aoFechar={fechar}
         />

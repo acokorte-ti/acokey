@@ -33,9 +33,12 @@ PADROES: dict[str, tuple[str, str]] = {
     # Etiqueta da impressora Zebra (menu Gerar etiqueta). Na tela a pessoa pode escolher outro tamanho.
     "etiqueta_largura_mm": ("100", "Largura da etiqueta da Zebra, em milímetros, de 20 a 104 (menu Gerar etiqueta)"),
     "etiqueta_altura_mm": ("50", "Altura da etiqueta da Zebra, em milímetros, de 20 a 300 (menu Gerar etiqueta)"),
-    # Modelo .docx de requisição de ensaio do laboratório (envios a prestador)
-    "modelo_ensaio_prestador": ("", "Trecho do nome do laboratório que usa o modelo .docx (vazio = botão escondido)"),
-    "modelo_ensaio_arquivo": ("", "Nome do .docx em recursos/modelos/ (vazio = o único .docx da pasta)"),
+    # Modelos .docx de requisição de ensaio do laboratório (envios a prestador), um para tração e outro para Charpy
+    "modelo_ensaio_prestador": ("", "Trecho do nome do laboratório que usa os modelos .docx (vazio = botões escondidos)"),
+    "modelo_ensaio_arquivo_tracao": ("modelo_tracao.docx", "Arquivo .docx do modelo de tração, na pasta recursos/modelos/"),
+    "modelo_ensaio_arquivo_charpy": ("modelo_charpy.docx", "Arquivo .docx do modelo de Charpy, na pasta recursos/modelos/"),
+    "modelo_ensaio_quantidade_tracao": ("", "Texto embaixo das OPs no modelo de tração; {cps} vira o total de CPs (vazio = não sai)"),
+    "modelo_ensaio_quantidade_charpy": ("({cps} CPs – série de 3)", "Texto embaixo das OPs no modelo de Charpy; {cps} vira o total de CPs"),
     "modelo_ensaio_texto_tracao": ("Ensaio de tração", "Texto do ensaio de tração no modelo do laboratório"),
     "modelo_ensaio_texto_charpy": ("Ensaio de impacto Charpy", "Texto do ensaio Charpy no modelo do laboratório"),
     "modelo_ensaio_norma_tracao": ("ASTM A370", "Norma de execução do ensaio de tração"),

@@ -315,99 +315,162 @@ def test_etiqueta_com_o_cliente_so_no_liquido_penetrante(cliente, admin, db):
         assert esperado in etiquetas, esperado
 
 
-def _modelo_docx(caminho, quadro_da_foto=False):
-    """Modelo mínimo de requisição de ensaio: só as células marcadas "Preencher" podem mudar.
+def _modelo_docx(pasta_arquivos, ensaio, quadro_da_foto=True):
+    """Modelo mínimo de requisição de ensaio, no lugar em que o sistema procura: só as células marcadas "Preencher" (e o
+    contato) podem mudar.
 
-    quadro_da_foto: como no modelo real, a linha da imagem tem uma tabela dentro da célula, com "Imagem Corpo de
-    Prova" + "preencher" à esquerda (lugar da foto) e as imagens fixas do modelo à direita."""
+    quadro_da_foto: como no modelo real, a linha da imagem tem uma tabela dentro da célula, com o "preencher" à
+    esquerda (lugar da foto) e as imagens fixas do modelo à direita."""
     doc = docx.Document()
-    t0 = doc.add_table(rows=1, cols=4)
+    t0 = doc.add_table(rows=2, cols=4)
     for celula, texto in zip(t0.rows[0].cells, ["DATA:", "Preencher", "EMPRESA:", "Texto fixo da empresa"], strict=True):
         celula.text = texto
-    t1 = doc.add_table(rows=6, cols=6)
+    for celula, texto in zip(t0.rows[1].cells, ["CONTATO:", "Fulano", "TELEFONE:", "Telefone fixo"], strict=True):
+        celula.text = texto
+    t1 = doc.add_table(rows=3, cols=6)
     cabecalho = ["ITEM", "IDENTIFICAÇÃO DA AMOSTRA\n(como identificar)", "MATERIAL", "ENSAIO(S) / ANÁLISE(S)",
                  "NORMA DE ENSAIO\n(Ex: ASTM)", "O.S."]  # fmt: skip
     for celula, texto in zip(t1.rows[0].cells, cabecalho, strict=True):
         celula.text = texto
-    for celula, texto in zip(t1.rows[1].cells, ["1", "Preencher", "Material fixo", "Ensaio fixo", "Preencher", ""], strict=True):
+    for celula, texto in zip(t1.rows[1].cells, ["1", "Preencher", "Material fixo", f"Fixo de {ensaio}", "Preencher", ""], strict=True):
         celula.text = texto
     if quadro_da_foto:
         quadro = t1.rows[2].cells[1].add_table(rows=1, cols=2)
         esquerda, direita = quadro.rows[0].cells
-        esquerda.paragraphs[0].add_run("Imagem Corpo de Prova").bold = True
+        esquerda.paragraphs[0].add_run("USINAGEM").bold = True
         esquerda.add_paragraph().add_run("preencher")
         direita.paragraphs[0].add_run().add_picture(io.BytesIO(_png()))  # tabela de valores do modelo: fica
         direita.add_paragraph().add_run().add_picture(io.BytesIO(_png()))  # desenho do CP do modelo: fica
-    else:
-        t1.rows[2].cells[1].paragraphs[0].add_run().add_picture(io.BytesIO(_png()))  # linha com imagem: não é "vazia"
     t2 = doc.add_table(rows=2, cols=1)
     t2.rows[0].cells[0].text = "INFORMAÇÕES ADICIONAIS:"
     t2.rows[1].cells[0].text = "Preencher"
     doc.add_paragraph("Texto do rodapé que não muda.")
-    caminho.parent.mkdir(parents=True, exist_ok=True)
-    doc.save(str(caminho))
+    pasta = pasta_arquivos / "recursos" / "modelos"
+    pasta.mkdir(parents=True, exist_ok=True)
+    doc.save(str(pasta / f"modelo_{ensaio}.docx"))
 
 
-def test_modelo_do_laboratorio_preenche_so_as_celulas_marcadas(cliente, admin, db, pasta_arquivos):
-    lote = _base(db)
-    ark = lote_exemplo(db, numero="26-4-900002", op="900002", tipo="ARK", qtd=10)
-    _modelo_docx(pasta_arquivos / "recursos" / "modelos" / "modelo_teste.docx")
-    corpo = _corpo([lote.id, ark.id])
-    corpo["itens"][1].update(qt_cp_tracao=0, qt_cp_impacto=1)
-    envio_id = cliente.post("/api/envios", json=corpo, headers=_h(admin)).json()["id"]
-    # Sem o parâmetro do laboratório, não há botão nem documento
-    assert cliente.get(f"/api/envios/{envio_id}").json()["modelo_ensaio"] is False
-    assert cliente.post(f"/api/envios/{envio_id}/modelo-ensaio", json={}, headers=_h(admin)).status_code == 409
+def _laboratorio_do_modelo(db):
     parametros.gravar(db, "modelo_ensaio_prestador", "lab exemplo", "admin")
-    parametros.gravar(db, "modelo_ensaio_arquivo", "modelo_teste.docx", "admin")
     parametros.gravar(db, "especificacao_codigo", "ESP-0001 rev.1", "admin")
     db.commit()
-    detalhe = cliente.get(f"/api/envios/{envio_id}").json()
-    assert detalhe["modelo_ensaio"] is True and detalhe["modelo_rotulo"] == "LAB EXEMPLO"
-
-    r = cliente.post(f"/api/envios/{envio_id}/modelo-ensaio", json={}, headers=_h(admin))  # sem ajustes: tudo calculado
-    assert r.status_code == 200 and r.content.startswith(b"PK") and "attachment" in r.headers["content-disposition"]
-    gerado = docx.Document(io.BytesIO(r.content))
-    t0, t1, t2 = gerado.tables
-    assert [c.text for c in t0.rows[0].cells] == ["DATA:", HOJE.strftime("%d/%m/%Y"), "EMPRESA:", "Texto fixo da empresa"]
-    # Uma linha por material + ensaio: SC 4330 tração, SC 4330 Charpy, H11 Charpy (cada uma ocupa uma linha vazia)
-    assert len(t1.rows) == 6
-    linhas = [[c.text for c in row.cells] for row in t1.rows[1:4]]
-    assert [linha[0] for linha in linhas] == ["1", "2", "3"]
-    assert all(linha[2] == "Material fixo" and linha[3] == "Ensaio fixo" for linha in linhas)  # texto fixo não muda
-    assert "OP 900001 - 2 CPs" in linhas[0][1] and "Total: 2 CPs" in linhas[0][1] and "Ensaio de tração" in linhas[0][1]
-    assert "OP 900001 - 3 CPs" in linhas[1][1] and "Ensaio de impacto Charpy" in linhas[1][1]
-    assert "OP 900002 - 1 CP\n" in linhas[2][1] and "H11 Modified" in linhas[2][1]
-    assert linhas[0][4] == "ASTM A370\nESP-0001 rev.1" and linhas[1][4] == "ASTM E23\nESP-0001 rev.1"
-    assert t1.rows[4]._tr.xpath(".//w:drawing")  # a linha da imagem continua lá
-    assert [c.text for c in t1.rows[5].cells] == [""] * 6
-    assert "Nº interno: " + f"EP-{ANO}-001" in t2.rows[1].cells[0].text and "CPs usinados" in t2.rows[1].cells[0].text
-    assert gerado.paragraphs[-1].text == "Texto do rodapé que não muda."
-    marcadores = [c.text for t in gerado.tables for row in t.rows for c in row.cells if c.text.strip().lower() == "preencher"]
-    assert marcadores == []  # nenhum marcador ficou para trás
-    assert db.scalar(select(Auditoria).where(Auditoria.acao == "GERAR_DOCX")) is not None
-
-    # Outro prestador: o modelo não vale
-    corpo = _corpo([lote.id], prestador="OUTRO LABORATORIO")
-    outro = cliente.post("/api/envios", json=corpo, headers=_h(admin)).json()["id"]
-    assert cliente.post(f"/api/envios/{outro}/modelo-ensaio", json={}, headers=_h(admin)).status_code == 409
-    assert cliente.get(f"/api/envios/{outro}/modelo-ensaio/previa").status_code == 409
 
 
-def test_modelo_com_data_identificacao_e_foto_conferidas_na_tela(cliente, admin, db, pasta_arquivos, como):
-    """A janela "Preencher modelo": data e identificação vêm prontas para conferir; a foto escolhida do envio entra
-    no "preencher" de "Imagem Corpo de Prova", sem distorcer, e as imagens fixas do modelo ficam."""
+def _grade(gerado) -> list[list[str]]:
+    """O quadro das OPs, dentro da célula da identificação."""
+    quadro = gerado.tables[1].rows[1].cells[1].tables[0]
+    return [[c.text for c in linha.cells] for linha in quadro.rows]
+
+
+def test_cada_ensaio_tem_o_seu_modelo(cliente, admin, db, pasta_arquivos):
+    """O tipo de serviço do envio escolhe o modelo; "tração + Charpy" gera os dois. Só as células marcadas mudam."""
     lote = _base(db)
-    _modelo_docx(pasta_arquivos / "recursos" / "modelos" / "modelo_teste.docx", quadro_da_foto=True)
-    parametros.gravar(db, "modelo_ensaio_prestador", "lab exemplo", "admin")
-    parametros.gravar(db, "modelo_ensaio_arquivo", "modelo_teste.docx", "admin")
-    db.commit()
+    _modelo_docx(pasta_arquivos, "tracao")
+    _modelo_docx(pasta_arquivos, "charpy")
+
+    def criar(tipo, **extra):
+        return cliente.post("/api/envios", json=_corpo([lote.id], tipo=tipo, **extra), headers=_h(admin)).json()["id"]
+
+    def modelos(envio_id):
+        return [m["ensaio"] for m in cliente.get(f"/api/envios/{envio_id}").json()["modelos_ensaio"]]
+
+    tracao, charpy, os_dois, ndt = (criar(t) for t in ("Ensaio de tração", "Ensaio Charpy", "Ensaio de tração + Charpy",
+                                                        "NDT - líquido penetrante"))  # fmt: skip
+    # Sem o parâmetro do laboratório, não há botão nem documento
+    assert modelos(os_dois) == []
+    assert cliente.post(f"/api/envios/{tracao}/modelo-ensaio", json={"ensaio": "tracao"}, headers=_h(admin)).status_code == 409
+    _laboratorio_do_modelo(db)
+    assert (modelos(tracao), modelos(charpy), modelos(os_dois), modelos(ndt)) == (["tracao"], ["charpy"], ["tracao", "charpy"], [])
+    detalhe = cliente.get(f"/api/envios/{os_dois}").json()
+    assert detalhe["modelo_rotulo"] == "LAB EXEMPLO"
+    assert detalhe["modelos_ensaio"][0] == {"ensaio": "tracao", "nome": "Tração", "impedimento": ""}
+
+    for ensaio, ops, norma, embaixo in (
+        ("tracao", "OP 900001 (2 CPs)", "ASTM A370", ""),
+        ("charpy", "OP 900001 (3 CPs)", "ASTM E23", "(03 CPs – série de 3)"),
+    ):
+        r = cliente.post(f"/api/envios/{os_dois}/modelo-ensaio", json={"ensaio": ensaio}, headers=_h(admin))  # sem ajustes
+        assert r.status_code == 200 and r.content.startswith(b"PK"), r.text
+        assert f"Requisicao_ensaio_{ensaio}_EP-{ANO}-003.docx" in r.headers["content-disposition"]
+        gerado = docx.Document(io.BytesIO(r.content))
+        t0, t1, t2 = gerado.tables
+        assert [c.text for c in t0.rows[0].cells] == ["DATA:", HOJE.strftime("%d/%m/%Y"), "EMPRESA:", "Texto fixo da empresa"]
+        assert [c.text for c in t0.rows[1].cells] == ["CONTATO:", "Fulano", "TELEFONE:", "Telefone fixo"]
+        linha = [c.text.strip() for c in t1.rows[1].cells]
+        assert linha == ["1", embaixo, "Material fixo", f"Fixo de {ensaio}", f"{norma}\nESP-0001 rev.1", ""]
+        assert _grade(gerado) == [[ops]]
+        assert f"Nº interno: EP-{ANO}-003" in t2.rows[1].cells[0].text and "CPs usinados" in t2.rows[1].cells[0].text
+        assert gerado.paragraphs[-1].text == "Texto do rodapé que não muda."
+        marcadores = [c.text for t in gerado.tables for row in t.rows for c in row.cells if c.text.strip().lower() == "preencher"]
+        assert marcadores == []  # nenhuma célula marcada ficou para trás
+    registro = db.scalars(select(Auditoria).where(Auditoria.acao == "GERAR_DOCX")).all()[-1]
+    assert registro.detalhes["ensaio"] == "charpy" and registro.detalhes["modelo"] == "modelo_charpy.docx"
+
+    # O ensaio que não está no envio, ensaio que não existe, outro prestador e modelo que não está na pasta
+    url = f"/api/envios/{tracao}/modelo-ensaio"
+    assert cliente.post(url, json={"ensaio": "charpy"}, headers=_h(admin)).status_code == 409
+    assert cliente.get(f"{url}/previa?ensaio=charpy").status_code == 409
+    assert cliente.post(url, json={"ensaio": "dureza"}, headers=_h(admin)).status_code == 422
+    assert cliente.get(f"{url}/previa").status_code == 422
+    outro = criar("Ensaio de tração", prestador="OUTRO LABORATORIO")
+    assert modelos(outro) == []
+    assert cliente.post(f"/api/envios/{outro}/modelo-ensaio", json={"ensaio": "tracao"}, headers=_h(admin)).status_code == 409
+    (pasta_arquivos / "recursos" / "modelos" / "modelo_charpy.docx").unlink()
+    assert modelos(os_dois) == ["tracao"]
+    assert cliente.post(f"/api/envios/{os_dois}/modelo-ensaio", json={"ensaio": "charpy"}, headers=_h(admin)).status_code == 404
+
+
+def test_modelo_nao_sai_com_ark(cliente, admin, db, pasta_arquivos):
+    """Os modelos são só de SC 4330: com ARK no ensaio, o documento não sai e a pessoa é avisada."""
+    lote = _base(db)
+    ark = lote_exemplo(db, numero="26-4-900002", op="900002", tipo="ARK", qtd=10)
+    _modelo_docx(pasta_arquivos, "tracao")
+    _modelo_docx(pasta_arquivos, "charpy")
+    _laboratorio_do_modelo(db)
+    corpo = _corpo([lote.id, ark.id])
+    corpo["itens"][1].update(qt_cp_tracao=0, qt_cp_impacto=1)  # o ARK só faz Charpy
+    envio_id = cliente.post("/api/envios", json=corpo, headers=_h(admin)).json()["id"]
+    tracao, charpy = cliente.get(f"/api/envios/{envio_id}").json()["modelos_ensaio"]
+    assert tracao["impedimento"] == "" and "OP 900002" in charpy["impedimento"] and "900001" not in charpy["impedimento"]
+
+    url = f"/api/envios/{envio_id}/modelo-ensaio"
+    r = cliente.post(url, json={"ensaio": "charpy"}, headers=_h(admin))
+    assert r.status_code == 409 and "ARK" in r.json()["detail"]
+    assert cliente.get(f"{url}/previa?ensaio=charpy").status_code == 409
+    r = cliente.post(url, json={"ensaio": "tracao"}, headers=_h(admin))  # na tração o ARK não entra: sai só o PIN
+    assert r.status_code == 200 and _grade(docx.Document(io.BytesIO(r.content))) == [["OP 900001 (2 CPs)"]]
+
+
+def test_modelo_com_muitas_ops_sai_em_colunas(cliente, admin, db, pasta_arquivos):
+    _base(db)
+    lotes = [lote_exemplo(db, numero=f"26-4-9001{n:02d}", op=f"9001{n:02d}", qtd=10) for n in range(1, 11)]
+    repetida = lote_exemplo(db, numero="26-4-900110-2", op="900110", qtd=5)  # dois lotes da mesma OP: uma casa só
+    _modelo_docx(pasta_arquivos, "charpy")
+    _laboratorio_do_modelo(db)
+    corpo = _corpo([x.id for x in [*lotes, repetida]], tipo="Ensaio Charpy")
+    for item in corpo["itens"]:
+        item["qt_cp_impacto"] = 1
+    envio_id = cliente.post("/api/envios", json=corpo, headers=_h(admin)).json()["id"]
+    url = f"/api/envios/{envio_id}/modelo-ensaio"
+    assert cliente.get(f"{url}/previa?ensaio=charpy").json()["quantidade"] == "(11 CPs – série de 3)"
+    gerado = docx.Document(io.BytesIO(cliente.post(url, json={"ensaio": "charpy"}, headers=_h(admin)).content))
+    # De cima para baixo, coluna por coluna, como no formulário da Qualidade
+    assert _grade(gerado) == [["OP 900101", "OP 900106"], ["OP 900102", "OP 900107"], ["OP 900103", "OP 900108"],
+                              ["OP 900104", "OP 900109"], ["OP 900105", "OP 900110 (2 CPs)"]]  # fmt: skip
+
+
+def test_modelo_com_os_campos_conferidos_na_tela(cliente, admin, db, pasta_arquivos, como):
+    """A janela "Preencher modelo": data, contato e OPs vêm prontos para conferir; a foto escolhida do envio entra no
+    "preencher" do quadro da imagem, sem distorcer, e as imagens fixas do modelo ficam."""
+    lote = _base(db)
+    _modelo_docx(pasta_arquivos, "tracao")
+    _laboratorio_do_modelo(db)
     envio_id = cliente.post("/api/envios", json=_corpo([lote.id], tipo="Ensaio de tração"), headers=_h(admin)).json()["id"]
     url = f"/api/envios/{envio_id}/modelo-ensaio"
 
-    previa = cliente.get(f"{url}/previa").json()
-    assert previa["data"] == HOJE.isoformat() and previa["rotulo"] == "LAB EXEMPLO" and previa["fotos"] == []
-    assert previa["identificacao"] == "OP 900001 - 2 CPs\nTotal: 2 CPs"
+    previa = cliente.get(f"{url}/previa?ensaio=tracao").json()
+    assert previa == {"data": HOJE.isoformat(), "contato": "Fulano", "identificacao": "OP 900001 (2 CPs)", "quantidade": None,
+                      "nome": "Tração", "rotulo": "LAB EXEMPLO", "fotos": []}  # fmt: skip
 
     largura, altura = 800, 400  # foto deitada: no quadro do modelo ela fica inteira, sem esticar
     foto = Image.new("RGB", (largura, altura), (200, 30, 30))
@@ -415,17 +478,19 @@ def test_modelo_com_data_identificacao_e_foto_conferidas_na_tela(cliente, admin,
     foto.save(saida, "PNG")
     r = cliente.post(f"/api/envios/{envio_id}/fotos", files=[("arquivos", ("cp1.png", saida.getvalue(), "image/png"))], headers=_h(admin))
     assert r.status_code == 201, r.text
-    foto_id = cliente.get(f"{url}/previa").json()["fotos"][0]["id"]
+    foto_id = cliente.get(f"{url}/previa?ensaio=tracao").json()["fotos"][0]["id"]
 
-    corpo = {"data": "2026-12-02", "identificacao": "OP 900001 - CP 1 e 2\r\nCorrida M999/26", "foto_id": foto_id}
+    corpo = {"ensaio": "tracao", "data": "2026-12-02", "contato": " Beltrano ", "quantidade": "(conferido)",
+             "identificacao": "OP 900001 - CP 1\r\n\r\nCorrida M999/26", "foto_id": foto_id}  # fmt: skip
     r = cliente.post(url, json=corpo, headers=_h(admin))
     assert r.status_code == 200, r.text
     gerado = docx.Document(io.BytesIO(r.content))
     t0, t1, _t2 = gerado.tables
-    assert t0.rows[0].cells[1].text == "02/12/2026"
-    assert t1.rows[1].cells[1].text == "OP 900001 - CP 1 e 2\nCorrida M999/26"  # uma linha só, como digitado
+    assert t0.rows[0].cells[1].text == "02/12/2026" and t0.rows[1].cells[1].text == "Beltrano"
+    assert _grade(gerado) == [["OP 900001 - CP 1"], ["Corrida M999/26"]]  # como digitado, sem a linha em branco
+    assert t1.rows[1].cells[1].text == "(conferido)"
     esquerda, direita = t1.rows[2].cells[1].tables[0].rows[0].cells
-    assert [p.text for p in esquerda.paragraphs] == ["Imagem Corpo de Prova", ""]  # o "preencher" virou a foto
+    assert [p.text for p in esquerda.paragraphs] == ["USINAGEM", ""]  # o "preencher" virou a foto
     desenhos = esquerda._tc.xpath(".//w:drawing")
     assert len(desenhos) == 1
     extensao = desenhos[0].xpath(".//wp:extent")[0]
@@ -439,22 +504,25 @@ def test_modelo_com_data_identificacao_e_foto_conferidas_na_tela(cliente, admin,
     registro = db.scalars(select(Auditoria).where(Auditoria.acao == "GERAR_DOCX")).all()[-1]
     assert registro.detalhes["foto"] == "cp1.png" and registro.detalhes["data"] == "2026-12-02"
 
+    # Contato em branco: fica o nome que está no modelo
+    r = cliente.post(url, json={"ensaio": "tracao", "contato": ""}, headers=_h(admin))
+    assert docx.Document(io.BytesIO(r.content)).tables[0].rows[1].cells[1].text == "Fulano"
+
     # Foto de outro envio ou removida: recusada
+    com_foto = {"ensaio": "tracao", "foto_id": foto_id}
     outro = cliente.post("/api/envios", json=_corpo([lote.id], tipo="Ensaio de tração"), headers=_h(admin)).json()["id"]
-    assert cliente.post(f"/api/envios/{outro}/modelo-ensaio", json={"foto_id": foto_id}, headers=_h(admin)).status_code == 422
+    assert cliente.post(f"/api/envios/{outro}/modelo-ensaio", json=com_foto, headers=_h(admin)).status_code == 422
     # Modelo sem o campo da imagem do corpo de prova: a foto não tem onde entrar e a pessoa é avisada
-    _modelo_docx(pasta_arquivos / "recursos" / "modelos" / "modelo_sem_quadro.docx")
-    parametros.gravar(db, "modelo_ensaio_arquivo", "modelo_sem_quadro.docx", "admin")
-    db.commit()
-    r = cliente.post(url, json={"foto_id": foto_id}, headers=_h(admin))
+    _modelo_docx(pasta_arquivos, "tracao", quadro_da_foto=False)
+    r = cliente.post(url, json=com_foto, headers=_h(admin))
     assert r.status_code == 422 and "imagem do corpo de prova" in r.json()["detail"]
     cliente.post(f"/api/envios/fotos/{foto_id}/remover", json={"motivo": "Foto tremida"}, headers=_h(admin))
-    assert cliente.post(url, json={"foto_id": foto_id}, headers=_h(admin)).status_code == 422
+    assert cliente.post(url, json=com_foto, headers=_h(admin)).status_code == 422
 
     # Sem o módulo da expedição: sem acesso
     pcp, csrf_pcp = como(modulos=["pcp"], login="semexpedicao")
-    assert pcp.get(f"{url}/previa").status_code == 403
-    assert pcp.post(url, json={}, headers=_h(csrf_pcp)).status_code == 403
+    assert pcp.get(f"{url}/previa?ensaio=tracao").status_code == 403
+    assert pcp.post(url, json={"ensaio": "tracao"}, headers=_h(csrf_pcp)).status_code == 403
 
 
 def test_envio_antigo_sem_data_nao_entra_no_alerta(db):
