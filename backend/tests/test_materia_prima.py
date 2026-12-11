@@ -462,6 +462,36 @@ def test_anexos_exigem_dois_documentos_e_o_certificado_quimico_dentro_da_faixa(q
     assert _enviar(cli, csrf, mp_id, [("foto.png", _png(), "image/png")]).status_code == 201
 
 
+def test_corrida_de_antes_da_regra_recebe_documento_sem_o_certificado(qualidade, db):
+    cli, csrf = qualidade
+    laudo = ("Laudo.pdf", _pdf(1, "Laudo"), "application/pdf")
+    mp_id = _lancar(cli, csrf)
+    assert cli.get(f"/api/materia-prima/{mp_id}").json()["exige_certificado"] is True  # corrida nova, sem documento
+    for nome in ("a.pdf", "a_CARIMBADO.pdf"):
+        db.add(MateriaPrimaAnexo(materia_prima_id=mp_id, nome=nome, arquivo=f"materia_prima/{mp_id}/{nome}"))
+    db.commit()
+    d = cli.get(f"/api/materia-prima/{mp_id}").json()
+    assert d["exige_certificado"] is False and d["tem_certificado"] is False
+    assert _enviar(cli, csrf, mp_id, [laudo]).status_code == 201
+    # Trazendo o certificado, ele é conferido do mesmo jeito
+    fora = [dict(COMPOSICAO_OK[0], resultado="0,25")]
+    assert _enviar(cli, csrf, mp_id, [laudo], certificado=0, composicao=fora).status_code == 422
+    assert _enviar(cli, csrf, mp_id, [laudo], certificado=0, composicao=COMPOSICAO_OK).status_code == 201
+    assert cli.get(f"/api/materia-prima/{mp_id}").json()["tem_certificado"] is True
+
+
+def test_remover_o_certificado_conferido_nao_dispensa_a_corrida_dele(qualidade, db):
+    cli, csrf = qualidade
+    mp_id = _lancar(cli, csrf)
+    anexo_id = _anexar(cli, csrf, mp_id)
+    assert db.get(MateriaPrimaAnexo, anexo_id).composicao
+    r = cli.post(f"/api/materia-prima/anexos/{anexo_id}/remover", json={"motivo": "arquivo errado"}, headers={"X-CSRF-Token": csrf})
+    assert r.status_code == 200, r.text
+    assert cli.get(f"/api/materia-prima/{mp_id}").json()["exige_certificado"] is True
+    r = _enviar(cli, csrf, mp_id, [("Laudo.pdf", _pdf(1, "Laudo"), "application/pdf"), ("foto.png", _png(), "image/png")])
+    assert r.status_code == 422 and "certificado de composição química" in r.json()["detail"]
+
+
 def test_certificado_conferido_segue_no_pdf_carimbado(qualidade, aprovador, db):
     cli, csrf = qualidade
     apr, csrf_apr = aprovador

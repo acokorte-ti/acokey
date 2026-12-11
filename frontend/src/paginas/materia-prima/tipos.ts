@@ -147,6 +147,8 @@ export interface DetalheCorrida {
   minimo_documentos: number;
   /** A corrida já tem o certificado de composição química conferido. */
   tem_certificado: boolean;
+  /** Os próximos anexos precisam trazer o certificado (não, se já há um conferido ou se a corrida é de antes da regra). */
+  exige_certificado: boolean;
   /** Leitura do certificado pela IA ligada neste servidor. */
   leitura_ia: boolean;
   lotes: LoteDaCorrida[];

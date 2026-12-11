@@ -16,6 +16,7 @@ O que mudou em relação ao antigo:
 - Pedido da Qualidade (09/12/2026): o envio dos anexos só passa se a corrida ficar com pelo menos 2 documentos e, se
   ela ainda não tem o certificado de composição química conferido, um dos arquivos tem de ser ele, com cada resultado
   entre o Mín e o Máx do próprio certificado (app/certificado_quimico; a IA pode preencher a tabela para conferir).
+  A corrida que já tinha documentos antes dessa regra recebe outros sem o certificado (_exige_certificado).
 """
 import json
 import logging
@@ -139,6 +140,17 @@ def _anexos_ativos(db: Session, mp_id: int) -> list[MateriaPrimaAnexo]:
         MateriaPrimaAnexo.materia_prima_id == mp_id, MateriaPrimaAnexo.removido_em.is_(None)
     )
     return list(db.scalars(consulta.order_by(MateriaPrimaAnexo.id.desc())))
+
+
+def _exige_certificado(db: Session, mp_id: int) -> bool:
+    """Se o próximo envio precisa trazer o certificado químico. Pela regra, o primeiro envio da corrida sempre traz um
+    conferido; documento sem nenhum conferido, nem entre os removidos, só existe na corrida de antes da regra, e nela o
+    certificado já está anexado: pedir outro impediria anexar qualquer coisa."""
+    todos = list(db.scalars(select(MateriaPrimaAnexo).where(MateriaPrimaAnexo.materia_prima_id == mp_id)))
+    ativos = [a for a in todos if a.removido_em is None]
+    if any(a.composicao for a in ativos):
+        return False
+    return not ativos or any(a.composicao for a in todos)
 
 
 def _anexo_dict(a: MateriaPrimaAnexo) -> dict:
@@ -326,6 +338,7 @@ def ver(mp_id: int, ctx: Contexto = Depends(QUALIDADE), db: Session = Depends(ge
         "anexos": [_anexo_dict(a) for a in anexos],
         "minimo_documentos": MINIMO_DOCUMENTOS,
         "tem_certificado": any(a.composicao for a in anexos),
+        "exige_certificado": _exige_certificado(db, mp.id),
         "leitura_ia": leitura_foto.disponivel(),
         "lotes": lotes,
         "vinculaveis": vinculaveis,
@@ -445,7 +458,7 @@ def anexar(
     if len(ativos) + len(lidos) < MINIMO_DOCUMENTOS:
         raise HTTPException(422, f"A corrida precisa ter pelo menos {MINIMO_DOCUMENTOS} documentos (o certificado de "
                                  "composição química e o outro documento). Escolha os dois juntos.")  # fmt: skip
-    if certificado is None and not any(a.composicao for a in ativos):
+    if certificado is None and _exige_certificado(db, mp.id):
         raise HTTPException(422, "Marque qual dos arquivos é o certificado de composição química e confira a tabela dele.")
     if certificado is not None and not 0 <= certificado < len(lidos):
         raise HTTPException(422, "O certificado químico marcado não está entre os arquivos enviados.")

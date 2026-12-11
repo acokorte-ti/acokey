@@ -391,7 +391,7 @@ export function DetalheCorrida() {
       `A corrida precisa de pelo menos ${d.minimo_documentos} documentos: escolha mais ${faltamDocumentos} arquivo${faltamDocumentos > 1 ? 's' : ''} (o certificado de composição química e o outro documento).`,
     );
   }
-  if (arquivos.length > 0 && !d.tem_certificado && indiceCertificado < 0) {
+  if (arquivos.length > 0 && d.exige_certificado && indiceCertificado < 0) {
     pendencias.push('Marque qual dos arquivos é o certificado de composição química.');
   }
   const problemasCertificado = indiceCertificado >= 0 ? problemas(composicao) : [];
@@ -522,7 +522,9 @@ export function DetalheCorrida() {
         <p className="dica">
           A corrida precisa de pelo menos {d.minimo_documentos} documentos, e um deles é o certificado de composição química: cada
           resultado tem de estar entre o Mín. e o Máx. do próprio certificado.
-          {d.tem_certificado ? ' O certificado desta corrida já foi conferido.' : ''}
+          {d.tem_certificado
+            ? ' O certificado desta corrida já foi conferido.'
+            : !d.exige_certificado && ' Esta corrida já tinha documentos antes dessa regra: dá para anexar outros sem conferir o certificado.'}
         </p>
         {d.anexos.length === 0 ? (
           <p className="dica">Nenhum anexo.</p>
@@ -564,7 +566,9 @@ export function DetalheCorrida() {
           <fieldset className="mp-cert-escolha" disabled={anexando}>
             <legend>
               Qual destes é o certificado de composição química?
-              {d.tem_certificado && <span className="sub-linha"> (opcional: a corrida já tem um conferido)</span>}
+              {!d.exige_certificado && (
+                <span className="sub-linha"> (opcional: a corrida já tem {d.tem_certificado ? 'um conferido' : 'os documentos dela'})</span>
+              )}
             </legend>
             {arquivos.map((arquivo, i) => (
               <label key={`${arquivo.name}-${i}`} className="mp-cert-opcao">
@@ -572,7 +576,7 @@ export function DetalheCorrida() {
                 {arquivo.name}
               </label>
             ))}
-            {d.tem_certificado && (
+            {!d.exige_certificado && (
               <label className="mp-cert-opcao">
                 <input type="radio" name="mp-certificado" checked={certificado === null} onChange={() => marcarCertificado(null)} />
                 Nenhum (são outros documentos)
