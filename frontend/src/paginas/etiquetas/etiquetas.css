@@ -1,0 +1,125 @@
+/* Gerar etiqueta (impressora Zebra) */
+
+.etq-grade {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+  gap: 24px 32px;
+  align-items: start;
+}
+
+.etq-campos {
+  align-content: start;
+}
+
+.etq-saida {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  max-width: 460px;
+}
+
+.etq-saida > * {
+  margin-top: 0;
+}
+
+.etq-tamanho {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.etq-tamanho .campo {
+  width: 110px;
+}
+
+.etq-tamanho .etq-quantidade {
+  width: 180px;
+}
+
+.tabela tr.etq-escolhido td {
+  background: var(--info-fundo);
+}
+
+/* A moldura é só da tela: marca a borda do papel */
+.etq-moldura {
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 10px;
+  background: var(--neutro-fundo);
+  border-radius: var(--raio);
+}
+
+/* ---------------------------------------------------------------- a etiqueta (medidas em mm e em; só preto) */
+
+.etq-etiqueta {
+  overflow: hidden;
+  padding: 2.5mm 3mm;
+  background: #ffffff;
+  color: #000000;
+  font-family: Arial, Helvetica, sans-serif;
+  line-height: 1.22;
+}
+
+.etq-miolo > * {
+  margin: 0;
+}
+
+.etq-logo {
+  display: block;
+  height: 1.7em;
+  width: auto;
+  margin: 0 0 0.2em auto;
+  filter: grayscale(1) contrast(5); /* a Zebra só imprime preto: sem isso o vermelho sai pontilhado */
+}
+
+.etq-linha {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 1.2em;
+  overflow-wrap: anywhere;
+}
+
+.etq-impressao {
+  display: none;
+}
+
+@media print {
+  body.etq-imprimindo {
+    background: #ffffff;
+  }
+
+  body.etq-imprimindo > *:not(.etq-impressao) {
+    display: none !important;
+  }
+
+  body.etq-imprimindo > .etq-impressao {
+    display: block;
+  }
+
+  /* Uma etiqueta por página, sem página em branco no fim */
+  .etq-impressao .etq-etiqueta {
+    break-inside: avoid;
+  }
+
+  .etq-impressao .etq-etiqueta:not(:last-child) {
+    break-after: page;
+  }
+}
+
+@media (max-width: 1180px) {
+  .etq-grade {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 720px) {
+  .etq-campos {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .etq-campos > * {
+    grid-column: 1 / -1;
+  }
+}

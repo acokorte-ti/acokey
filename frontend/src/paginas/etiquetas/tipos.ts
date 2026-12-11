@@ -1,0 +1,41 @@
+import type { TipoLote } from '../../lib/tipos';
+
+/** O que sai na etiqueta, na ordem. Os mesmos campos da etiqueta do PDF do envio. */
+export interface DadosEtiqueta {
+  cliente: string;
+  /** "Lote Trat. Térmico": traz o número da OP do lote. */
+  lote_tt: string;
+  qtd_lote: string;
+  cod_item: string;
+  produto: string;
+  material_item: string;
+  material: string;
+  ensaio: string;
+}
+
+export interface Processo {
+  chave: string;
+  nome: string;
+  /** Texto do campo ENSAIO quando o processo é escolhido. */
+  ensaio: string;
+}
+
+export interface LoteEtiqueta {
+  id: number;
+  op: string;
+  numero: string;
+  tipo: TipoLote;
+  qtd: number;
+  etapa_atual: string;
+  /** Chave do processo em que o lote está; vazio quando já foi concluído. */
+  processo: string;
+  processos: Processo[];
+  etiqueta: Omit<DadosEtiqueta, 'ensaio'>;
+}
+
+export interface RespostaEtiquetas {
+  total: number;
+  itens: LoteEtiqueta[];
+  largura_mm: number;
+  altura_mm: number;
+}

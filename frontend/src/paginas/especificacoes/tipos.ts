@@ -37,7 +37,7 @@ export interface Desenho {
   /** Por peça, com ponto ("0.235"); vazio = não cadastrado. */
   peso: string;
   valor: string;
-  /** Código que sai na etiqueta do lote no PDF do envio para líquido penetrante ("Material Item"). */
+  /** Código que sai nas etiquetas do lote ("Material Item"). */
   material_item: string;
   n_cotas: number;
   alterado_em: string | null;

@@ -309,7 +309,7 @@ def test_etiqueta_com_o_cliente_so_no_liquido_penetrante(cliente, admin, db):
 
     corpo, etiquetas = pdf_do("NDT - líquido penetrante").split("Etiquetas de identificação (1)")
     assert "CLIENTE" not in corpo and "EXEMPLO LTDA" not in corpo  # o corpo do comprovante continua sem o cliente
-    for esperado in ("Cliente: CLIENTE EXEMPLO LTDA", "Lote Trat. Térmico: 26-4-900001 (72 Peças)", "Qde. Lote: 72 Peças",
+    for esperado in ("Cliente: CLIENTE EXEMPLO LTDA", "Lote Trat. Térmico: 900001 Qde", "Qde. Lote: 72 Peças",
                      "Cód. Item: 123456", "Produto: PIN 18", "Material Item: 99001", "MATERIAL: SC 4330",
                      "ENSAIO: LÍQUIDO PENETRANTE"):  # fmt: skip
         assert esperado in etiquetas, esperado

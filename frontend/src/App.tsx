@@ -21,6 +21,7 @@ const ModuloCargasTT = sobDemanda(() => import('./paginas/cargas-tt'), 'ModuloCa
 const ModuloDatabooks = sobDemanda(() => import('./paginas/databooks'), 'ModuloDatabooks');
 const VerificarDimensional = sobDemanda(() => import('./paginas/dimensional'), 'VerificarDimensional');
 const ModuloEnvios = sobDemanda(() => import('./paginas/envios'), 'ModuloEnvios');
+const GerarEtiqueta = sobDemanda(() => import('./paginas/etiquetas'), 'GerarEtiqueta');
 const Especificacoes = sobDemanda(() => import('./paginas/especificacoes'), 'Especificacoes');
 const ModuloFaturamento = sobDemanda(() => import('./paginas/faturamento'), 'ModuloFaturamento');
 const Inicio = sobDemanda(() => import('./paginas/inicio'), 'Inicio');
@@ -120,6 +121,7 @@ export function App() {
           <Route path="/cargas-tt/*" element={<Restrito permitido={pode.tt}><ModuloCargasTT /></Restrito>} />
           <Route path="/envios/*" element={<Restrito permitido={pode.expedicao}><ModuloEnvios /></Restrito>} />
           <Route path="/faturamento/*" element={<Restrito permitido={pode.expedicao}><ModuloFaturamento /></Restrito>} />
+          <Route path="/gerar-etiqueta" element={<GerarEtiqueta />} />
           <Route path="/kpis" element={<Restrito permitido={pode.kpis}><Kpis /></Restrito>} />
           {/* Qualidade */}
           <Route path="/materia-prima/*" element={<Restrito permitido={pode.qualidade}><ModuloMateriaPrima /></Restrito>} />

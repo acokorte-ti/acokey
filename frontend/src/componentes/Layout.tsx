@@ -45,6 +45,12 @@ const ICONES = {
       <path d="M9 10h6M9 14h6M9 18h3" />
     </>
   ),
+  etiqueta: (
+    <>
+      <path d="M3 4h8l10 10-7 7L4 11z" />
+      <path d="M7.5 8h.01" />
+    </>
+  ),
   kpis: <path d="M4 20V4M4 20h16M7 15l4-4 3 3 5-6" />,
   materia: (
     <>
@@ -135,6 +141,7 @@ const GRUPOS: GrupoMenu[] = [
       { para: '/cargas-tt', rotulo: 'Cargas de TT', icone: 'forno', visivel: (p) => p.tt },
       { para: '/envios', rotulo: 'Envios a prestador', icone: 'envio', visivel: (p) => p.expedicao },
       { para: '/faturamento', rotulo: 'OF - Faturamento', icone: 'fatura', visivel: (p) => p.expedicao },
+      { para: '/gerar-etiqueta', rotulo: 'Gerar etiqueta', icone: 'etiqueta', visivel: todos },
       { para: '/kpis', rotulo: 'KPIs', icone: 'kpis', visivel: (p) => p.kpis },
     ],
   },

@@ -272,6 +272,20 @@ refaz a conta (`backend/app/certificado_quimico.py`) e grava a tabela conferida 
 antiga sem certificado conferido: para anexar mais documentos, mande o certificado junto.
 
 **Envio a prestador:** só no serviço "NDT - líquido penetrante", o PDF tem, abaixo das assinaturas, uma etiqueta por
-lote (cliente, lote do TT com a quantidade, qtd liberada, código do item, produto, material item, material e ensaio).
+lote (cliente, lote do TT, qtd liberada, código do item, produto, material item, material e ensaio). O campo "Lote Trat.
+Térmico" traz o número da OP do lote (pedido de 11/12/2026).
 O corpo do comprovante e o PDF dos outros serviços continuam sem o cliente final; a etiqueta cita, por decisão da
 Qualidade. O cliente vem da OP (ou do parâmetro `cliente_nome`) e o "Material item" é digitado no cadastro de desenhos (Editar do desenho).
+
+## Gerar etiqueta, para a impressora Zebra (pedido da Qualidade, 11/12/2026)
+
+Menu **Gerar etiqueta**, aberto a todos os usuários (`GET /api/etiquetas/lotes`, só leitura). A pessoa procura pelo
+número da OP e/ou do lote e a tela monta a mesma etiqueta do PDF do envio, para qualquer processo: o campo ENSAIO vem
+com o processo atual do lote e muda ao escolher outro. Todos os campos podem ser alterados, mas só para a impressão: nada é
+gravado. Campo em branco não sai na etiqueta.
+
+A impressão é a do navegador (`@page` no tamanho da etiqueta, margem zero), pelo driver da Zebra instalado no computador; a
+letra se ajusta ao maior tamanho que couber. A pessoa escolhe a quantidade (uma etiqueta por página, até 500), a largura e a
+altura; o último tamanho usado fica lembrado no computador. O tamanho padrão vem dos parâmetros `etiqueta_largura_mm` e
+`etiqueta_altura_mm` (100 × 50 mm, provisório até medir o rolo; a impressora é uma ZT230, que imprime no máximo
+104 mm de largura); mudar o padrão esquece o que estava lembrado nos computadores.

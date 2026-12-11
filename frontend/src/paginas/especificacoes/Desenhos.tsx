@@ -250,7 +250,7 @@ function ModalEditarDesenho({ desenho: d, aoFechar, aoTrocar }: PropsEditar) {
       >
         <input id="des-codigo" type="text" maxLength={120} className="mono" value={codigo} onChange={(e) => setCodigo(e.target.value)} />
       </Campo>
-      <Campo rotulo="Material item" para="des-material-item" dica="Código que sai na etiqueta do lote no PDF do envio para líquido penetrante.">
+      <Campo rotulo="Material item" para="des-material-item" dica="Código que sai nas etiquetas do lote (PDF do envio para líquido penetrante e Gerar etiqueta).">
         <input id="des-material-item" type="text" maxLength={40} className="mono" value={materialItem} onChange={(e) => setMaterialItem(e.target.value)} />
       </Campo>
       <Campo
@@ -393,7 +393,7 @@ function ModalNovoDesenho({ megaPronto, aoFechar, aoCriar }: PropsNovo) {
           <input id="novo-valor" type="text" inputMode="decimal" placeholder="0,00" value={valor} onChange={(e) => setValor(soNumero(e.target.value))} />
         </Campo>
       </div>
-      <Campo rotulo="Material item" para="novo-material-item" dica="Código que sai na etiqueta do lote no PDF do envio para líquido penetrante.">
+      <Campo rotulo="Material item" para="novo-material-item" dica="Código que sai nas etiquetas do lote (PDF do envio para líquido penetrante e Gerar etiqueta).">
         <input id="novo-material-item" type="text" maxLength={40} className="mono" value={materialItem} onChange={(e) => setMaterialItem(e.target.value)} />
       </Campo>
       <Campo rotulo="PDF do desenho" para="novo-pdf" dica="Pode anexar depois, pelo Editar da lista.">
@@ -452,7 +452,7 @@ export function SecaoDesenhos({ tela, aoMudarLista, recarregar, abrirItem }: Pro
       <p className="dica">
         A descrição vem do cadastro de produtos do Mega. Peso e valor são <strong>por peça</strong>: no envio para revestimento eles
         preenchem o envio: peso líquido = peso por peça × qtd liberada, peso bruto = peso líquido + 10%, e o valor vai por peça.
-        O material item (no Editar) sai na etiqueta do lote no PDF do envio para líquido penetrante.
+        O material item (no Editar) sai nas etiquetas do lote (PDF do envio para líquido penetrante e Gerar etiqueta).
         {tela.pode_editar && ' Digite na tabela e tecle Enter ou clique em Salvar.'}
       </p>
       {tela.pode_editar && tela.desenhos_da_pasta > 0 && (

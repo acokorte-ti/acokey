@@ -301,8 +301,12 @@ def _fotos(db: Session, e: _Estilos, dados: dict) -> list:
 ENSAIO_DA_ETIQUETA = {"NDT - líquido penetrante": "LÍQUIDO PENETRANTE"}
 
 
-def _etiqueta(e: _Estilos, item: dict, ensaio: str, referencia: date | None) -> Table:
-    """Etiqueta de um lote, no modelo da que a fábrica cola no material (logo à direita e os dados em linhas)."""
+def _etiqueta(e: _Estilos, item: dict, ensaio: str) -> Table:
+    """Etiqueta de um lote, no modelo da que a fábrica cola no material (logo à direita e os dados em linhas).
+
+    "Lote Trat. Térmico" traz o número da OP do lote (pedido de 11/12/2026). A etiqueta da Zebra (api_etiquetas.py)
+    tem os mesmos campos: mudou aqui, mude lá.
+    """
     def linha(rotulo: str, valor) -> Paragraph:
         return Paragraph(f"{rotulo}: <b>{_t(valor or '—')}</b>", e.valor)
 
@@ -311,7 +315,7 @@ def _etiqueta(e: _Estilos, item: dict, ensaio: str, referencia: date | None) -> 
                            e.valor)  # fmt: skip
     conteudo = [
         linha("Cliente", item.get("cliente_nome")),
-        linha("Lote Trat. Térmico", lote_com_qtd(item["numero"], item["qtd"], referencia)),
+        linha("Lote Trat. Térmico", item["op"]),
         item_e_qtd,
         linha("Produto", item["descricao"]),
         linha("Material Item", item.get("material_item")),
@@ -335,8 +339,7 @@ def _etiquetas(e: _Estilos, dados: dict) -> list:
     ensaio = ENSAIO_DA_ETIQUETA.get(dados["tipo_servico"])
     if ensaio is None:
         return []
-    referencia = dados.get("data_emissao") or (dados["criado_em"].date() if dados.get("criado_em") else None)
-    caixas = [_etiqueta(e, item, ensaio, referencia) for item in dados["itens"]]
+    caixas = [_etiqueta(e, item, ensaio) for item in dados["itens"]]
     if not caixas:
         return []
     linhas = [[caixas[i], "", caixas[i + 1] if i + 1 < len(caixas) else ""] for i in range(0, len(caixas), 2)]

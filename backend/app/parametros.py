@@ -15,8 +15,8 @@ from app.models import Parametro
 PADROES: dict[str, tuple[str, str]] = {
     "empresa_razao_social": ("AçoKorte Indústria Metalúrgica e Comércio", "Razão social nos documentos (sem 'Ltda.', sem CNPJ)"),
     "empresa_endereco": ("", "Endereço da fábrica nos documentos"),
-    "cliente_nome": ("", "Nome do cliente final. Em documentos INTERNOS e na etiqueta do envio para líquido penetrante, quando "
-                     "a OP não tem o cliente"),
+    "cliente_nome": ("", "Nome do cliente final. Em documentos INTERNOS e nas etiquetas de lote (envio para líquido penetrante e "
+                     "menu Gerar etiqueta), quando a OP não tem o cliente"),
     "cliente_nome_curto": ("", "Nome curto do cliente final (ex.: no topo das telas e na OF)"),
     "especificacao_codigo": ("", "Código e revisão da especificação técnica do cliente, como deve sair nos documentos"),
     "laser_formato": ("{ano}T{tri}-C{corrida}-L{lote}-{seq:03d}", "Formato do código gravado a laser em cada peça"),
@@ -30,6 +30,9 @@ PADROES: dict[str, tuple[str, str]] = {
     "relatorio_tt_item": ("Chaveta {tipo}", "Campo 'Item' do relatório de tratamento térmico"),
     "visual_designacao_pin_box": ("PIN/BOX", "Designação do produto PIN/BOX no relatório de inspeção visual"),
     "visual_designacao_laser_pin_box": ("PIN/BOX", "Designação gravada a laser no PIN/BOX (relatório visual)"),
+    # Etiqueta da impressora Zebra (menu Gerar etiqueta). Na tela a pessoa pode escolher outro tamanho.
+    "etiqueta_largura_mm": ("100", "Largura da etiqueta da Zebra, em milímetros, de 20 a 104 (menu Gerar etiqueta)"),
+    "etiqueta_altura_mm": ("50", "Altura da etiqueta da Zebra, em milímetros, de 20 a 300 (menu Gerar etiqueta)"),
     # Modelo .docx de requisição de ensaio do laboratório (envios a prestador)
     "modelo_ensaio_prestador": ("", "Trecho do nome do laboratório que usa o modelo .docx (vazio = botão escondido)"),
     "modelo_ensaio_arquivo": ("", "Nome do .docx em recursos/modelos/ (vazio = o único .docx da pasta)"),

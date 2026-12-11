@@ -15,6 +15,7 @@ from app import (
     api_envios,
     api_especificacoes,
     api_etapas,
+    api_etiquetas,
     api_faturamento,
     api_lotes,
     api_materia_prima,
@@ -48,6 +49,7 @@ app = FastAPI(
 MODULOS = (
     api_auth, api_lotes, api_etapas, api_nc, api_especificacoes, api_dimensional, api_materia_prima, api_cadastros,
     api_cargas_tt, api_relatorios, api_envios, api_faturamento, api_databooks, api_paineis, api_recursos, api_desenhos,
+    api_etiquetas,
 )  # fmt: skip
 for modulo in MODULOS:
     app.include_router(modulo.rota, prefix="/api")
