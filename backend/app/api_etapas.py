@@ -545,6 +545,41 @@ def remover_anexo(anexo_id: int, corpo: CorpoMotivo, ctx: Contexto = Depends(REG
     return {"ok": True}
 
 
+class CorpoEnsaio(BaseModel):
+    sub: str = Field("", max_length=20)  # vazio = vale para todos os ensaios da etapa (laudo único)
+
+
+def _nome_ensaio(sub: str) -> str:
+    return fluxo.SUB_NOME.get(sub, sub) if sub else "Todos os ensaios"
+
+
+@rota.post("/anexos/{anexo_id}/ensaio")
+def trocar_ensaio_do_anexo(anexo_id: int, corpo: CorpoEnsaio, ctx: Contexto = Depends(REGISTRO), db: Session = Depends(get_db)) -> dict:
+    """Passa o documento para outro ensaio da etapa (ex.: laudo de Charpy anexado em Tração). O ensaio decide a seção
+    do databook; as revisões já geradas ficam como estão."""
+    anexo = db.get(Anexo, anexo_id)
+    if not anexo:
+        raise HTTPException(404, "Anexo não encontrado.")
+    lote = buscar_lote(db, anexo.lote_id)
+    if anexo.removido_em:
+        raise HTTPException(409, "Este anexo já foi removido.")
+    etapa = fluxo.POR_CHAVE.get(anexo.etapa)
+    subs = etapa.subs_de(lote.tipo) if etapa else ()
+    if anexo.apenas_registro or len(subs) < 2:
+        raise HTTPException(422, "Este documento não é de uma etapa com mais de um ensaio.")
+    if corpo.sub not in (*subs, ""):
+        raise HTTPException(422, "Escolha um dos ensaios da etapa.")
+    if corpo.sub == anexo.sub:
+        raise HTTPException(409, f"O documento já está em {_nome_ensaio(corpo.sub)}.")
+    antes, anexo.sub = anexo.sub, corpo.sub
+    registrar_evento(db, lote.id, f"Anexo '{anexo.nome}' em {etapa.curto_de(lote.tipo)} trocado de ensaio: "
+                                  f"{_nome_ensaio(antes)} → {_nome_ensaio(anexo.sub)}")  # fmt: skip
+    auditar(db, ctx, "ALTERAR", "anexo", anexo.id, {"nome": anexo.nome, "etapa": anexo.etapa, "sub": [antes, anexo.sub]},
+            lote_id=lote.id)  # fmt: skip
+    db.commit()
+    return _anexo_json(anexo)
+
+
 @rota.post("/lotes/{lote_id}/importar-certificado-mp", status_code=201)
 def importar_certificado_mp(lote_id: int, ctx: Contexto = Depends(REGISTRO), db: Session = Depends(get_db)) -> dict:
     """Copia o certificado da corrida (cadastrado em Matéria-prima) para a etapa Receb. MP do lote.

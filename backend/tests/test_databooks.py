@@ -14,6 +14,7 @@ from reportlab.pdfgen import canvas
 from sqlalchemy import select
 
 from app import api_databooks, fluxo
+from app.databook_pdf import limpar_titulo, normalizar
 from app.models import Anexo, Auditoria, DatabookEnviado, Evento, OrdemProducao, Registro, Usuario
 
 ARQ_PIN = "Databook_DB-26-4-900001-PIN_Rev0.pdf"
@@ -223,11 +224,48 @@ def test_alertas_de_checklist_e_arquivo_com_problema(como, db, pasta_arquivos):
     r = _gerar(qualidade, csrf, lote.id, aprovador.id)
     assert r.status_code == 201, r.text
     alertas = r.json()["alertas"]
-    assert "[FALTA] Nenhum documento com 'dureza' (checklist)" in alertas
+    assert "[FALTA] Nenhum documento na seção de 'dureza' (checklist)" in alertas
     assert any(a.startswith("[ERRO ] Arquivo ignorado: Relatorio Tratamento Termico/Corrompido.pdf") for a in alertas)
     assert any("Sumiu.pdf: arquivo não encontrado no servidor" in a for a in alertas)
     assert "[VAZIA] Seção sem documentos: Relatorio Tratamento Termico" in alertas
     assert qualidade.get(f"/api/databooks/lote/{lote.id}").json()["alertas"] == alertas
+
+
+def test_charpy_anexado_em_tracao_avisa_e_entra_no_indice_depois_de_trocar_o_ensaio(como, db, pasta_arquivos):
+    """Laudo de Charpy anexado no ensaio de tração fica dentro da seção de tração, e o índice fica sem a do Charpy.
+    O nome do arquivo não basta para o checklist; com o ensaio trocado, a revisão nova tem as duas seções."""
+    lote = lote_exemplo(db)
+    _op(db)
+    _anexar(db, pasta_arquivos, lote, "lab_ext", "Laudo tracao.pdf", _pdf("LAUDO TRACAO"), sub="tracao")
+    charpy = _anexar(db, pasta_arquivos, lote, "lab_ext", "Laudo CHARPY.pdf", _pdf("LAUDO CHARPY"), sub="tracao")
+    _concluir(db, lote)
+    aprovador = _aprovador(como, db, pasta_arquivos, com_assinatura=False)
+    qualidade, csrf = como(modulos=["qualidade"])
+
+    def indice(resposta) -> str:
+        pdf = (pasta_arquivos / f"lotes/{lote.id}/databook/saida/{resposta.json()['arquivo']}").read_bytes()
+        return _paginas(pdf)[1]
+
+    r = _gerar(qualidade, csrf, lote.id, aprovador.id)
+    assert r.status_code == 201, r.text
+    alertas = r.json()["alertas"]
+    assert "[FALTA] Nenhum documento na seção de 'charpy' (checklist)" in alertas
+    assert "[LUGAR] Ensaio de Tracao/Laudo_CHARPY.pdf: o nome cita 'charpy', confira se foi anexado no lugar certo" in alertas
+    assert "1. Ensaio de Tracao" in indice(r) and "Charpy" not in indice(r)
+
+    trocou = qualidade.post(f"/api/anexos/{charpy.id}/ensaio", json={"sub": "charpy"}, headers={"X-CSRF-Token": csrf})
+    assert trocou.status_code == 200, trocou.text
+    r = _gerar(qualidade, csrf, lote.id, aprovador.id)
+    assert r.status_code == 201 and r.json()["revisao"] == 1
+    assert not any("charpy" in a for a in r.json()["alertas"])
+    assert "1. Ensaio de Tracao" in indice(r) and "2. Ensaio de Impacto Charpy" in indice(r)
+
+
+def test_cada_item_do_checklist_esta_no_titulo_da_sua_secao():
+    """O checklist procura o item no título da seção: uma seção nova precisa ter a palavra dela no título."""
+    pares = [(pasta, palavra) for pasta, palavra, _ in api_databooks.SECOES_DB] + list(api_databooks.SECOES_POR_TIPO.values())
+    for pasta, palavra in pares:
+        assert normalizar(palavra) in normalizar(limpar_titulo(pasta)), pasta
 
 
 def test_bloqueios_da_geracao(como, db, pasta_arquivos):

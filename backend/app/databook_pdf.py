@@ -9,7 +9,9 @@ Diferenças em relação ao antigo, por causa do servidor:
   em letra cursiva do Windows (Segoe Script), que não existe no Linux; sem imagem cadastrada, sai o nome em itálico,
   que era o que o antigo fazia quando não achava a fonte cursiva;
 - fontes de `pdf_comum.fontes()` (com acentos no servidor) no lugar da Helvetica;
-- a compressão é feita na memória e só fica se o arquivo diminuir.
+- a compressão é feita na memória e só fica se o arquivo diminuir;
+- o checklist só aceita o documento na seção dele (o antigo aceitava a palavra no nome do arquivo, em qualquer
+  seção) e aponta o documento que cita o item, mas foi anexado em outro lugar.
 """
 import io
 import math
@@ -347,9 +349,20 @@ def gerar_carimbos(tamanhos: list[tuple[float, float]], capa: Capa, primeira_num
 
 # ----------------------------------------------------------------- checklist e compressão
 def conferir_checklist(checklist: list[str], secoes: list[tuple[str, list[dict]]]) -> list[str]:
-    """Itens do checklist que não aparecem no nome de nenhum documento nem no título da seção dele."""
-    nomes = [normalizar(d["nome"]) + " " + normalizar(titulo) for titulo, docs in secoes for d in docs]
-    return [item for item in checklist if not any(normalizar(item) in n for n in nomes)]
+    """Itens do checklist sem a seção deles no databook (cada item é uma palavra do título da sua seção: "charpy" em
+    "Ensaio de Impacto Charpy").
+
+    O nome do arquivo não conta. O antigo aceitava o nome, e um laudo de Charpy anexado no ensaio de tração passava
+    sem alerta, dentro da seção de tração, sem a seção do Charpy no índice.
+    """
+    titulos = [normalizar(titulo) for titulo, docs in secoes if docs]
+    return [item for item in checklist if not any(normalizar(item) in t for t in titulos)]
+
+
+def citados_fora_do_lugar(item: str, secoes: list[tuple[str, list[dict]]]) -> list[str]:
+    """'Seção/arquivo' dos documentos que citam no nome um item do checklist que ficou sem seção (anexado no lugar errado)."""
+    chave = normalizar(item)
+    return [f"{titulo}/{d['nome']}" for titulo, docs in secoes for d in docs if chave in normalizar(d["nome"])]
 
 
 def comprimir_pdf(pdf: bytes, dpi_max: int = 150, qualidade_jpeg: int = 75, area_min_fracao: float = 0.08) -> bytes:
@@ -491,9 +504,12 @@ def montar(
     bruto = buf.getvalue()
     final = comprimir_pdf(bruto)
 
-    # 5) relatório de conferência (mesmo texto do antigo)
-    faltando = conferir_checklist(checklist, abertas)
-    alertas = [f"[FALTA] Nenhum documento com '{f_}' (checklist)" for f_ in faltando]
+    # 5) relatório de conferência (como o do antigo; [FALTA] olha a seção e [LUGAR] aponta o anexo fora do lugar)
+    alertas = []
+    for f_ in conferir_checklist(checklist, abertas):
+        alertas.append(f"[FALTA] Nenhum documento na seção de '{f_}' (checklist)")
+        alertas += [f"[LUGAR] {c}: o nome cita '{f_}', confira se foi anexado no lugar certo"
+                    for c in citados_fora_do_lugar(f_, abertas)]  # fmt: skip
     alertas += [f"[VAZIA] Seção sem documentos: {v}" for v in vazias]
     alertas += [f"[ERRO ] Arquivo ignorado: {p_}" for p_ in problemas]
     linhas = [f"RELATÓRIO DE CONFERÊNCIA - {capa.numero_documento} Rev. {capa.revisao}",

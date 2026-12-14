@@ -18,6 +18,7 @@ from app.models import (
     Equipamento,
     EspecificacaoCota,
     EspecificacaoTipo,
+    Evento,
     Lote,
     MateriaPrima,
     MateriaPrimaAnexo,
@@ -348,6 +349,41 @@ def test_anexos_conferem_o_arquivo_e_sao_removidos_com_motivo(cliente, como, db,
     assert pagina["anexos"] == []
 
 
+def test_trocar_o_ensaio_do_documento(cliente, como, db):
+    """Laudo de Charpy anexado em Tração passa para Charpy (ou para todos os ensaios), com auditoria e linha do tempo."""
+    lote = _lote(db, etapa="lab_ext")
+    usuario, csrf = como(modulos=["qualidade"])
+    anexo_id = _anexar(usuario, csrf, lote.id, "lab_ext", nome="laudo charpy.pdf", sub="tracao").json()["salvos"][0]["id"]
+
+    def trocar(sub: str, anexo: int = anexo_id):
+        return usuario.post(f"/api/anexos/{anexo}/ensaio", json={"sub": sub}, headers=_h(csrf))
+
+    assert trocar("tracao").status_code == 409  # já está nele
+    assert trocar("dureza").status_code == 422
+    r = trocar("charpy")
+    assert r.status_code == 200 and r.json()["sub"] == "charpy"
+    assert trocar("").json()["sub"] == ""  # vale para os dois ensaios (laudo único)
+    anexo = db.get(Anexo, anexo_id)
+    db.refresh(anexo)
+    assert anexo.sub == ""
+    alteracoes = select(Auditoria).where(Auditoria.acao == "ALTERAR", Auditoria.entidade == "anexo").order_by(Auditoria.id)
+    auditorias = list(db.scalars(alteracoes))
+    assert [a.detalhes["sub"] for a in auditorias] == [["tracao", "charpy"], ["charpy", ""]]
+    assert all(a.lote_id == lote.id for a in auditorias)
+    textos = list(db.scalars(select(Evento.texto).where(Evento.lote_id == lote.id)))
+    assert "Anexo 'laudo charpy.pdf' em Tração / Charpy trocado de ensaio: Ensaio de tração → Ensaio de impacto Charpy" in textos
+
+    # etapa sem ensaios separados, ARK (só Charpy), anexo removido, anexo que não existe
+    sem_ensaio = _anexar(usuario, csrf, lote.id, "receb_mp").json()["salvos"][0]["id"]
+    assert trocar("tracao", sem_ensaio).status_code == 422
+    ark = _lote(db, etapa="lab_ext", tipo="ARK", numero="26-4-900002")
+    so_charpy = _anexar(usuario, csrf, ark.id, "lab_ext", sub="charpy").json()["salvos"][0]["id"]
+    assert trocar("", so_charpy).status_code == 422
+    assert usuario.post(f"/api/anexos/{anexo_id}/remover", json={"motivo": "duplicado"}, headers=_h(csrf)).status_code == 200
+    assert trocar("charpy").status_code == 409
+    assert trocar("charpy", 999999).status_code == 404
+
+
 def test_avancar_respeita_a_aprovacao_e_a_materia_prima(cliente, como, db):
     lote = _lote(db, corrida="M999/26")
     usuario, csrf = como(modulos=["qualidade"])
@@ -497,6 +533,7 @@ def test_mapa_e_detalhe_do_lote(cliente, como, db):
         ("post", "/api/lotes/{id}/importar", {"files": [("arquivos", ("1-a.pdf", PDF, "application/pdf"))]}),
         ("post", "/api/lotes/{id}/importar-certificado-mp", {}),
         ("post", "/api/anexos/{anexo}/remover", {"json": {"motivo": "teste"}}),
+        ("post", "/api/anexos/{anexo}/ensaio", {"json": {"sub": "charpy"}}),
         ("put", "/api/lotes/{id}/etapas/receb_mp/anexos/ordem", {"json": {"ids": [1]}}),
         ("patch", "/api/lotes/{id}", {"json": {"op": "1", "numero": "2", "tipo": "PIN", "qtd": 1}}),
         ("post", "/api/lotes/{id}/cancelar", {"json": {}}),

@@ -202,6 +202,10 @@ O sistema novo já funciona assim; cada item pode ser revertido se a Qualidade p
    (data, OPs e foto) e o contato mudam. Material, ensaio e norma são texto fixo de SC 4330: com lote ARK, o
    documento não sai, até a Qualidade definir o modelo do ARK.
 8. **Reabrir NC e corrigir dureza** exigem "pode aprovar" (o antigo exigia só o módulo Qualidade).
+9. **Checklist do databook olha a seção:** o documento só conta para o item na seção dele (o antigo aceitava a
+   palavra no nome do arquivo, em qualquer seção). Um laudo de Charpy anexado no ensaio de tração gera os alertas
+   `[FALTA]` e `[LUGAR]`. Na etapa de tração e Charpy, o ensaio de cada arquivo é escolhido ao anexar (com palpite
+   pelo nome do arquivo) e o botão "Trocar ensaio" corrige depois.
 
 ## Mega (ERP, somente leitura)
 

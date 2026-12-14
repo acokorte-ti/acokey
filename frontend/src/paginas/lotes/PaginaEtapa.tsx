@@ -15,7 +15,7 @@ import { useSessao } from '../../lib/sessao';
 import type { AnexoEtapa, SituacaoEtapa } from '../../lib/tipos';
 import { useCarga } from '../../lib/useCarga';
 import { FormularioDetalhado } from './Formularios';
-import { ModalRemoverAnexo, usePodeRegistrar } from './comum';
+import { ModalRemoverAnexo, ModalTrocarEnsaio, TODOS_OS_ENSAIOS, usePodeRegistrar } from './comum';
 import type { PaginaEtapaDados, RegistroDaEtapa } from './tipos';
 
 const VIA: Record<string, string> = {
@@ -25,6 +25,28 @@ const VIA: Record<string, string> = {
   importacao: 'importação de documentos',
   sistema: 'relatório gerado pelo sistema',
 };
+
+/** Palavras do nome do arquivo que indicam o ensaio (sem acento, minúsculas). */
+const PALAVRAS_ENSAIO: Record<string, string[]> = { tracao: ['tracao', 'tensile'], charpy: ['charpy', 'impacto', 'impact'] };
+
+function semAcento(texto: string): string {
+  return texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
+/** Ensaios que o nome do arquivo cita. */
+function ensaiosCitados(nome: string, subs: string[]): string[] {
+  const texto = semAcento(nome);
+  return subs.filter((s) => (PALAVRAS_ENSAIO[s] ?? [s]).some((p) => texto.includes(p)));
+}
+
+/** Ensaio sugerido pelos nomes: o mesmo para todos os arquivos ('' quando cada um cita todos); null sem palpite. */
+function palpiteEnsaio(arquivos: File[], subs: string[]): string | null {
+  const palpites = arquivos.map((a) => {
+    const citados = ensaiosCitados(a.name, subs);
+    return citados.length === 1 ? citados[0] : citados.length > 1 ? '' : null;
+  });
+  return palpites.length > 0 && palpites.every((p) => p !== null && p === palpites[0]) ? palpites[0] : null;
+}
 
 /** Atalhos para os relatórios gerados pelo próprio sistema (no antigo, botões amarelos dentro da etapa). */
 function RelatorioDoSistema({ dados }: { dados: PaginaEtapaDados }) {
@@ -130,6 +152,7 @@ function ListaAnexos({
   dados,
   podeRegistrar,
   aoRemover,
+  aoTrocarEnsaio,
   aoOrdenar,
   ordenando = false,
 }: {
@@ -137,11 +160,13 @@ function ListaAnexos({
   dados: PaginaEtapaDados;
   podeRegistrar: boolean;
   aoRemover: (anexo: AnexoEtapa) => void;
+  aoTrocarEnsaio?: (anexo: AnexoEtapa) => void;
   aoOrdenar?: (ids: number[]) => void;
   ordenando?: boolean;
 }) {
   const { pode } = useSessao();
-  const nomeSub = (sub: string) => dados.etapa.subs.find((s) => s.sub === sub)?.nome ?? '';
+  const variosEnsaios = dados.etapa.subs.length > 1;
+  const nomeSub = (sub: string) => (sub ? (dados.etapa.subs.find((s) => s.sub === sub)?.nome ?? sub) : TODOS_OS_ENSAIOS);
   const podeOrdenar = podeRegistrar && aoOrdenar !== undefined && anexos.length > 1;
 
   function mover(indice: number, passo: -1 | 1) {
@@ -182,12 +207,17 @@ function ListaAnexos({
             {a.nome}
             <span className="so-leitor"> (abre em outra aba)</span>
           </a>
-          {a.sub && dados.etapa.subs.length > 1 && <span className="registro-meta">{nomeSub(a.sub)}</span>}
+          {variosEnsaios && <span className="registro-meta">{nomeSub(a.sub)}</span>}
           <span className="registro-meta">{dataHoraLocal(a.quando)}</span>
           {dados.etapa.chave === 'dim_final' && pode.qualidade && a.nome.toLowerCase().endsWith('.pdf') && (
             <Link to={`/verificar-dimensional?anexo=${a.id}`} className="botao botao-pequeno" title="Checar cotas fora da tolerância (RIP-33A)">
               Verificar cotas
             </Link>
+          )}
+          {podeRegistrar && variosEnsaios && aoTrocarEnsaio && (
+            <button type="button" className="botao botao-pequeno" onClick={() => aoTrocarEnsaio(a)}>
+              Trocar ensaio
+            </button>
           )}
           {podeRegistrar && (
             <button type="button" className="botao botao-pequeno botao-perigo-contorno" onClick={() => aoRemover(a)}>
@@ -207,6 +237,8 @@ function Documentos({ dados, aoMudar }: { dados: PaginaEtapaDados; aoMudar: () =
   const [arquivos, setArquivos] = useState<File[]>([]);
   const [enviando, setEnviando] = useState(false);
   const [remover, setRemover] = useState<AnexoEtapa | null>(null);
+  const [trocarEnsaio, setTrocarEnsaio] = useState<AnexoEtapa | null>(null);
+  const [ensaio, setEnsaio] = useState<string | null>(null); // null: o palpite pelo nome ou a aba aberta
   const [corrida, setCorrida] = useState(dados.lote.corrida ?? '');
   const [prestador, setPrestador] = useState('');
   const [obs, setObs] = useState('');
@@ -215,15 +247,22 @@ function Documentos({ dados, aoMudar }: { dados: PaginaEtapaDados; aoMudar: () =
   const internaSemDocumento = !temDocumento && !etapa.exige_anexo && (etapa.formulario === 'simples' || etapa.formulario === 'dim');
   const opcoesPrestador = etapa.chave === 'receb_mp' ? dados.fornecedores_mp.map((f) => ({ codigo: f.codigo, texto: `${f.codigo} — ${f.razao_social}${f.materiais ? ` (${f.materiais})` : ''}` })) : dados.prestadores.map((p) => ({ codigo: p.codigo, texto: `${p.codigo} — ${p.razao_social}` }));
   const etapaComPrestador = ['lab_ext', 'fosfato', 'lp', 'trat_termico', 'receb_mp'].includes(etapa.chave);
+  // Etapa com mais de um ensaio (tração e Charpy): o ensaio decide a seção do databook, então a escolha fica à vista
+  const subs = etapa.subs.map((s) => s.sub);
+  const variosEnsaios = subs.length > 1;
+  const ensaioEscolhido = variosEnsaios ? (ensaio ?? palpiteEnsaio(arquivos, subs) ?? dados.sub) : dados.sub;
+  const nomeEnsaio = ensaioEscolhido ? (etapa.subs.find((s) => s.sub === ensaioEscolhido)?.nome ?? ensaioEscolhido) : TODOS_OS_ENSAIOS;
+  const citaOutro = variosEnsaios && ensaioEscolhido ? arquivos.find((a) => ensaiosCitados(a.name, subs).some((s) => s !== ensaioEscolhido)) : undefined;
 
   async function anexar() {
     if (arquivos.length === 0) return;
     setEnviando(true);
     try {
-      const r = await enviarArquivos<{ salvos: AnexoEtapa[]; ignorados: string[] }>(`/lotes/${lote.id}/etapas/${etapa.chave}/anexos`, { arquivos, sub: dados.sub });
-      avisos.sucesso(`${r.salvos.length} arquivo(s) anexado(s).`);
+      const r = await enviarArquivos<{ salvos: AnexoEtapa[]; ignorados: string[] }>(`/lotes/${lote.id}/etapas/${etapa.chave}/anexos`, { arquivos, sub: ensaioEscolhido });
+      avisos.sucesso(`${r.salvos.length} arquivo(s) anexado(s)${variosEnsaios ? ` em ${nomeEnsaio}` : ''}.`);
       if (r.ignorados.length) avisos.erro(`Não anexado(s): ${r.ignorados.join(' ')}`);
       setArquivos([]);
+      setEnsaio(null);
       aoMudar();
     } catch (e) {
       avisos.erro(mensagemDeErro(e));
@@ -282,7 +321,15 @@ function Documentos({ dados, aoMudar }: { dados: PaginaEtapaDados; aoMudar: () =
           {podeRegistrar && dados.anexos.length > 1 && (
             <p className="dica">Os arquivos entram no databook nesta ordem. Use ↑ e ↓ para mudar.</p>
           )}
-          <ListaAnexos anexos={dados.anexos} dados={dados} podeRegistrar={podeRegistrar} aoRemover={setRemover} aoOrdenar={(ids) => void ordenar(ids)} ordenando={enviando} />
+          <ListaAnexos
+            anexos={dados.anexos}
+            dados={dados}
+            podeRegistrar={podeRegistrar}
+            aoRemover={setRemover}
+            aoTrocarEnsaio={setTrocarEnsaio}
+            aoOrdenar={(ids) => void ordenar(ids)}
+            ordenando={enviando}
+          />
         </>
       ) : (
         <p className="dica">Nenhum anexo nesta etapa{etapa.exige_anexo && ' (é obrigatório anexar para aprovar)'}.</p>
@@ -305,9 +352,26 @@ function Documentos({ dados, aoMudar }: { dados: PaginaEtapaDados; aoMudar: () =
       {podeRegistrar && (
         <div className="lt-envio">
           <EnvioArquivos arquivos={arquivos} aoMudar={setArquivos} aceita=".pdf,.jpg,.jpeg,.png" dica="PDF, JPG ou PNG, até 25 MB cada. Dá para escolher vários de uma vez." rotulo="Anexar documentos" desabilitado={enviando} />
+          {variosEnsaios && arquivos.length > 0 && (
+            <Campo rotulo="Ensaio destes arquivos" para="doc-ensaio" dica="O ensaio decide em que seção do databook o documento entra.">
+              <select id="doc-ensaio" value={ensaioEscolhido} onChange={(e) => setEnsaio(e.target.value)} disabled={enviando}>
+                {etapa.subs.map((s) => (
+                  <option key={s.sub} value={s.sub}>
+                    {s.nome}
+                  </option>
+                ))}
+                <option value="">{TODOS_OS_ENSAIOS} (laudo único)</option>
+              </select>
+            </Campo>
+          )}
+          {citaOutro && (
+            <Faixa tipo="alerta">
+              O nome de <strong>{citaOutro.name}</strong> cita outro ensaio. Confira se ele é mesmo de {nomeEnsaio}.
+            </Faixa>
+          )}
           {arquivos.length > 0 && (
             <button type="button" className="botao" onClick={anexar} disabled={enviando}>
-              {enviando ? 'Enviando…' : `Anexar ${arquivos.length} arquivo(s)`}
+              {enviando ? 'Enviando…' : `Anexar ${arquivos.length} arquivo(s)${variosEnsaios ? ` em ${nomeEnsaio}` : ''}`}
             </button>
           )}
         </div>
@@ -367,6 +431,17 @@ function Documentos({ dados, aoMudar }: { dados: PaginaEtapaDados; aoMudar: () =
         </div>
       )}
       {remover && <ModalRemoverAnexo anexo={remover} aoFechar={() => setRemover(null)} aoRemover={() => { setRemover(null); aoMudar(); }} />}
+      {trocarEnsaio && (
+        <ModalTrocarEnsaio
+          anexo={trocarEnsaio}
+          ensaios={etapa.subs}
+          aoFechar={() => setTrocarEnsaio(null)}
+          aoTrocar={() => {
+            setTrocarEnsaio(null);
+            aoMudar();
+          }}
+        />
+      )}
     </section>
   );
 }
