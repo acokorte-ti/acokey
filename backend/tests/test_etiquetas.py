@@ -115,6 +115,6 @@ def test_tamanho_da_etiqueta_vem_dos_parametros_e_valor_invalido_vale_o_padrao(c
 
     assert tamanho("80", " 40 ") == (80, 40)
     assert tamanho("oitenta", "0") == (100, 50)
-    assert tamanho("104", "300") == (104, 300)
-    assert tamanho("105", "301") == (100, 50)  # a Zebra ZT230 imprime até 104 mm de largura
+    assert tamanho("150", "1000") == (150, 1000)  # livre, mesmo acima dos 104 mm da Zebra ZT230
+    assert tamanho("1001", "4") == (100, 50)
     assert db.scalar(select(func.count()).select_from(Lote)) == 1

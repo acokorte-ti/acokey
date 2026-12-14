@@ -305,6 +305,8 @@ mais fina de 2 ou 3 pontos da impressora, o maior que couber na largura.
 
 A impressão é a do navegador (`@page` no tamanho da etiqueta, margem zero), pelo driver da Zebra instalado no computador; a
 letra se ajusta ao maior tamanho que couber. A pessoa escolhe a quantidade (uma etiqueta por página, até 500), a largura e a
-altura; o último tamanho usado fica lembrado no computador. O tamanho padrão vem dos parâmetros `etiqueta_largura_mm` e
-`etiqueta_altura_mm` (100 × 50 mm, provisório até medir o rolo; a impressora é uma ZT230, que imprime no máximo
-104 mm de largura); mudar o padrão esquece o que estava lembrado nos computadores.
+altura do papel (livres, de 5 a 1000 mm; acima de 104 mm de largura, o máximo da ZT230, a tela só avisa) e a orientação:
+paisagem (deitada) ou retrato (em pé). Quando a orientação não bate com o formato do papel, o texto sai girado 90° no mesmo
+papel, e a prévia mostra a etiqueta como é lida. O último tamanho e a orientação ficam lembrados no computador. O tamanho
+padrão vem dos parâmetros `etiqueta_largura_mm` e `etiqueta_altura_mm` (100 × 50 mm, provisório até medir o rolo); mudar
+o padrão esquece o que estava lembrado nos computadores.

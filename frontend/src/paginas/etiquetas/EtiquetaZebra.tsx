@@ -9,10 +9,25 @@ export interface Tamanho {
   altura: number;
 }
 
+/** Paisagem: o texto corre no lado maior da etiqueta. Retrato: a etiqueta fica em pé, o texto corre no lado menor. */
+export type Orientacao = 'paisagem' | 'retrato';
+
 interface Props extends Tamanho {
   dados: DadosEtiqueta;
+  orientacao: Orientacao;
   /** Quantas etiquetas iguais saem (uma por página). */
   quantidade: number;
+}
+
+/**
+ * A etiqueta como é lida, a partir do papel (largura × altura como sai da impressora) e da orientação. Quando a
+ * orientação não bate com o formato do papel, a impressão gira o texto 90° dentro do mesmo papel.
+ */
+export function etiquetaLida({ largura, altura }: Tamanho, orientacao: Orientacao): Tamanho & { girar: boolean } {
+  const maior = Math.max(largura, altura);
+  const menor = Math.min(largura, altura);
+  const lida = orientacao === 'paisagem' ? { largura: maior, altura: menor } : { largura: menor, altura: maior };
+  return { ...lida, girar: lida.largura !== largura };
 }
 
 /** Letra menor que isso (em mm) não se lê no chão de fábrica: a tela avisa. */
@@ -140,10 +155,14 @@ function useLetraQueCabe(dados: DadosEtiqueta, { largura, altura }: Tamanho) {
   return { caixa, ...letra };
 }
 
-/** Prévia em tamanho real na tela e, escondidas, as páginas que vão para a impressora. */
-export function EtiquetaZebra({ dados, largura, altura, quantidade }: Props) {
-  const { caixa, mm, coube } = useLetraQueCabe(dados, { largura, altura });
-  const { barras, problema } = barrasDe(dados.codigo_cliente.trim(), { largura, altura });
+/**
+ * Prévia em tamanho real na tela (de pé, como se lê) e, escondidas, as páginas que vão para a impressora: uma página no
+ * tamanho do papel, com o texto girado 90° quando a orientação pede.
+ */
+export function EtiquetaZebra({ dados, largura, altura, orientacao, quantidade }: Props) {
+  const lida = etiquetaLida({ largura, altura }, orientacao);
+  const { caixa, mm, coube } = useLetraQueCabe(dados, lida);
+  const { barras, problema } = barrasDe(dados.codigo_cliente.trim(), lida);
 
   // Enquanto esta tela está aberta, a impressão do navegador sai só com a etiqueta
   useLayoutEffect(() => {
@@ -151,7 +170,9 @@ export function EtiquetaZebra({ dados, largura, altura, quantidade }: Props) {
     return () => document.body.classList.remove('etq-imprimindo');
   }, []);
 
-  const estilo = { width: `${largura}mm`, height: `${altura}mm`, fontSize: `${mm}mm` };
+  const estilo = { width: `${lida.largura}mm`, height: `${lida.altura}mm`, fontSize: `${mm}mm` };
+  // Girada 90° no sentido do relógio a partir do canto de cima, e empurrada de volta para dentro do papel
+  const naPagina = lida.girar ? { ...estilo, transformOrigin: '0 0', transform: `translateX(${largura}mm) rotate(90deg)` } : estilo;
   return (
     <>
       <div className="etq-moldura">
@@ -169,12 +190,19 @@ export function EtiquetaZebra({ dados, largura, altura, quantidade }: Props) {
           {problema}
         </p>
       )}
+      {lida.girar && (
+        <p className="dica">
+          No papel de {largura} × {altura} mm, a impressora gira o texto 90° para a etiqueta ficar {orientacao === 'retrato' ? 'em pé' : 'deitada'}.
+        </p>
+      )}
       {createPortal(
         <div className="etq-impressao" aria-hidden="true">
           <style>{`@page { size: ${largura}mm ${altura}mm; margin: 0; }`}</style>
           {Array.from({ length: quantidade }, (_, i) => (
-            <div key={i} className="etq-etiqueta" style={estilo}>
-              <Miolo dados={dados} barras={barras} />
+            <div key={i} className="etq-pagina" style={{ width: `${largura}mm`, height: `${altura}mm` }}>
+              <div className="etq-etiqueta" style={naPagina}>
+                <Miolo dados={dados} barras={barras} />
+              </div>
             </div>
           ))}
         </div>,

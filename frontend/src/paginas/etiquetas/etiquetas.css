@@ -38,6 +38,29 @@
   width: 180px;
 }
 
+.etq-orientacao {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.etq-orientacao legend {
+  width: 100%;
+  margin-bottom: 4px;
+  padding: 0;
+  font-weight: 600;
+}
+
+.etq-orientacao label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
 .tabela tr.etq-escolhido td {
   background: var(--info-fundo);
 }
@@ -104,13 +127,15 @@
   }
 
   /* Uma etiqueta por página, sem página em branco no fim */
-  .etq-impressao .etq-etiqueta {
+  .etq-impressao .etq-pagina {
+    overflow: hidden;
     break-inside: avoid;
   }
 
-  .etq-impressao .etq-etiqueta:not(:last-child) {
+  .etq-impressao .etq-pagina:not(:last-child) {
     break-after: page;
   }
+
 }
 
 @media (max-width: 1180px) {

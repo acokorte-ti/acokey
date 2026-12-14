@@ -36,10 +36,10 @@ ENSAIOS = {
 ENSAIOS_POR_TIPO = {"ARK": {"lab_ext": "IMPACTO CHARPY", "fosfato": "OXIDAÇÃO NEGRA"}}
 # Processos feitos por prestador externo em que a etiqueta sai sem o cliente (pedido de 11/12/2026)
 SEM_CLIENTE = frozenset({"lab_ext", "fosfato"})
-# Limites em milímetros (os mesmos da tela); valor fora disso no parâmetro vale o padrão. A impressora é uma Zebra ZT230,
-# que imprime no máximo 104 mm de largura.
-TAMANHO_MIN = 20
-TAMANHO_MAX = {"etiqueta_largura_mm": 104, "etiqueta_altura_mm": 300}
+# Limites em milímetros (os mesmos da tela); valor fora disso no parâmetro vale o padrão. Folgados de propósito: a
+# Qualidade escolhe o tamanho livremente (pedido de 14/12/2026), mesmo acima dos 104 mm que a Zebra ZT230 imprime.
+TAMANHO_MIN = 5
+TAMANHO_MAX = {"etiqueta_largura_mm": 1000, "etiqueta_altura_mm": 1000}
 
 
 def processos(tipo: str) -> list[dict]:

@@ -5,7 +5,7 @@ import { Cabecalho, Faixa, Vazio } from '../../componentes/Estados';
 import { SeloTipo } from '../../componentes/Selos';
 import { api, consulta, mensagemDeErro } from '../../lib/api';
 import { inteiro } from '../../lib/formato';
-import { EtiquetaZebra, type Tamanho } from './EtiquetaZebra';
+import { EtiquetaZebra, type Orientacao, type Tamanho } from './EtiquetaZebra';
 import type { DadosEtiqueta, LoteEtiqueta, RespostaEtiquetas } from './tipos';
 import './etiquetas.css';
 
@@ -19,19 +19,24 @@ const CAMPOS: [keyof DadosEtiqueta, string][] = [
   ['material', 'MATERIAL'],
   ['ensaio', 'ENSAIO'],
 ];
-// Os mesmos limites do backend (api_etiquetas.py), em mm. A Zebra ZT230 imprime no máximo 104 mm de largura.
-const TAMANHO_MIN = 20;
-const LARGURA_MAX = 104;
-const ALTURA_MAX = 300;
+// Os mesmos limites do backend (api_etiquetas.py), em mm: folgados, o tamanho é livre
+const TAMANHO_MIN = 5;
+const TAMANHO_MAX = 1000;
+/** A Zebra ZT230 imprime no máximo 104 mm de largura: acima disso a tela só avisa. */
+const LARGURA_ZEBRA = 104;
 const QUANTIDADE_MAX = 500;
+const ORIENTACOES: [Orientacao, string][] = [
+  ['paisagem', 'Paisagem (deitada)'],
+  ['retrato', 'Retrato (em pé)'],
+];
 
 function ensaioDe(lote: LoteEtiqueta, chave: string): string {
   return lote.processos.find((p) => p.chave === chave)?.ensaio ?? '';
 }
 
-function milimetros(texto: string, maximo: number): number | null {
+function milimetros(texto: string): number | null {
   const valor = Number(texto);
-  return texto.trim() !== '' && valor >= TAMANHO_MIN && valor <= maximo ? valor : null;
+  return texto.trim() !== '' && valor >= TAMANHO_MIN && valor <= TAMANHO_MAX ? valor : null;
 }
 
 function quantas(texto: string): number | null {
@@ -39,27 +44,32 @@ function quantas(texto: string): number | null {
   return Number.isInteger(valor) && valor >= 1 && valor <= QUANTIDADE_MAX ? valor : null;
 }
 
+type Formato = Tamanho & { orientacao: Orientacao };
+
 /*
- * O último tamanho usado fica lembrado neste computador (cada um pode ter uma etiqueta). O padrão faz parte da chave:
- * quando ele mudar nos Parâmetros, o que estava lembrado deixa de valer.
+ * O último tamanho e a orientação usados ficam lembrados neste computador (cada um pode ter uma etiqueta). O padrão faz
+ * parte da chave: quando ele mudar nos Parâmetros, o que estava lembrado deixa de valer.
  */
 function chaveTamanho(padrao: Tamanho): string {
   return `acokey_etiqueta_${padrao.largura}x${padrao.altura}`;
 }
 
-function lerTamanho(padrao: Tamanho): Tamanho {
+function lerTamanho(padrao: Tamanho): Formato {
+  // Sem nada lembrado, a orientação acompanha o papel (100 × 50 sai deitada, como sempre saiu)
+  const natural: Orientacao = padrao.largura >= padrao.altura ? 'paisagem' : 'retrato';
   try {
-    const lido = JSON.parse(localStorage.getItem(chaveTamanho(padrao)) ?? '{}') as Partial<Tamanho>;
+    const lido = JSON.parse(localStorage.getItem(chaveTamanho(padrao)) ?? '{}') as Partial<Formato>;
     return {
-      largura: milimetros(String(lido.largura ?? ''), LARGURA_MAX) ?? padrao.largura,
-      altura: milimetros(String(lido.altura ?? ''), ALTURA_MAX) ?? padrao.altura,
+      largura: milimetros(String(lido.largura ?? '')) ?? padrao.largura,
+      altura: milimetros(String(lido.altura ?? '')) ?? padrao.altura,
+      orientacao: lido.orientacao === 'paisagem' || lido.orientacao === 'retrato' ? lido.orientacao : natural,
     };
   } catch {
-    return padrao;
+    return { ...padrao, orientacao: natural };
   }
 }
 
-function guardarTamanho(padrao: Tamanho, tamanho: Tamanho): void {
+function guardarTamanho(padrao: Tamanho, tamanho: Formato): void {
   try {
     localStorage.setItem(chaveTamanho(padrao), JSON.stringify(tamanho));
   } catch {
@@ -76,9 +86,10 @@ function Editor({ lote, padrao }: { lote: LoteEtiqueta; padrao: Tamanho }) {
   const [lembrado] = useState(() => lerTamanho(padrao));
   const [largura, setLargura] = useState(String(lembrado.largura));
   const [altura, setAltura] = useState(String(lembrado.altura));
+  const [orientacao, setOrientacao] = useState<Orientacao>(lembrado.orientacao);
   const [quantidade, setQuantidade] = useState('1');
-  const larguraMm = milimetros(largura, LARGURA_MAX);
-  const alturaMm = milimetros(altura, ALTURA_MAX);
+  const larguraMm = milimetros(largura);
+  const alturaMm = milimetros(altura);
   const copias = quantas(quantidade);
   // Nos processos de prestador externo o cliente não sai; o texto fica guardado para o caso de trocar de processo
   const semCliente = lote.processos.some((p) => p.chave === processo && p.sem_cliente);
@@ -87,9 +98,9 @@ function Editor({ lote, padrao }: { lote: LoteEtiqueta; padrao: Tamanho }) {
 
   useEffect(() => {
     if (larguraMm !== null && alturaMm !== null) {
-      guardarTamanho({ largura: padrao.largura, altura: padrao.altura }, { largura: larguraMm, altura: alturaMm });
+      guardarTamanho({ largura: padrao.largura, altura: padrao.altura }, { largura: larguraMm, altura: alturaMm, orientacao });
     }
-  }, [larguraMm, alturaMm, padrao.largura, padrao.altura]);
+  }, [larguraMm, alturaMm, orientacao, padrao.largura, padrao.altura]);
 
   function escolherProcesso(chave: string) {
     setProcesso(chave);
@@ -151,22 +162,38 @@ function Editor({ lote, padrao }: { lote: LoteEtiqueta; padrao: Tamanho }) {
             dados={semCliente ? { ...dados, cliente: '' } : dados}
             largura={larguraMm ?? lembrado.largura}
             altura={alturaMm ?? lembrado.altura}
+            orientacao={orientacao}
             quantidade={copias ?? 1}
           />
+          <fieldset className="etq-orientacao">
+            <legend>Orientação</legend>
+            {ORIENTACOES.map(([valor, rotulo]) => (
+              <label key={valor}>
+                <input type="radio" name="etq-orientacao" value={valor} checked={orientacao === valor} onChange={() => setOrientacao(valor)} />
+                {rotulo}
+              </label>
+            ))}
+          </fieldset>
           <div className="etq-tamanho">
             <Campo rotulo="Largura (mm)" para="etq-largura">
-              <input id="etq-largura" type="number" step="any" min={TAMANHO_MIN} max={LARGURA_MAX} value={largura} onChange={(e) => setLargura(e.target.value)} />
+              <input id="etq-largura" type="number" step="any" min={TAMANHO_MIN} max={TAMANHO_MAX} value={largura} onChange={(e) => setLargura(e.target.value)} />
             </Campo>
             <Campo rotulo="Altura (mm)" para="etq-altura">
-              <input id="etq-altura" type="number" step="any" min={TAMANHO_MIN} max={ALTURA_MAX} value={altura} onChange={(e) => setAltura(e.target.value)} />
+              <input id="etq-altura" type="number" step="any" min={TAMANHO_MIN} max={TAMANHO_MAX} value={altura} onChange={(e) => setAltura(e.target.value)} />
             </Campo>
             <Campo rotulo="Quantidade de etiquetas" para="etq-quantidade" classe="etq-quantidade">
               <input id="etq-quantidade" type="number" min={1} max={QUANTIDADE_MAX} value={quantidade} onChange={(e) => setQuantidade(e.target.value)} />
             </Campo>
           </div>
+          <p className="dica">Largura e altura do papel da etiqueta, como ele sai da impressora.</p>
           {(larguraMm === null || alturaMm === null) && (
             <p className="texto-erro" role="alert">
-              A largura vai de {TAMANHO_MIN} a {LARGURA_MAX} mm (o máximo da Zebra) e a altura, de {TAMANHO_MIN} a {ALTURA_MAX} mm.
+              A largura e a altura vão de {TAMANHO_MIN} a {inteiro(TAMANHO_MAX)} mm.
+            </p>
+          )}
+          {larguraMm !== null && larguraMm > LARGURA_ZEBRA && (
+            <p className="texto-alerta" role="status">
+              A Zebra ZT230 imprime no máximo {LARGURA_ZEBRA} mm de largura: numa etiqueta mais larga, o que passar disso não sai.
             </p>
           )}
           {copias === null && (

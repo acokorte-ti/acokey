@@ -31,8 +31,8 @@ PADROES: dict[str, tuple[str, str]] = {
     "visual_designacao_pin_box": ("PIN/BOX", "Designação do produto PIN/BOX no relatório de inspeção visual"),
     "visual_designacao_laser_pin_box": ("PIN/BOX", "Designação gravada a laser no PIN/BOX (relatório visual)"),
     # Etiqueta da impressora Zebra (menu Gerar etiqueta). Na tela a pessoa pode escolher outro tamanho.
-    "etiqueta_largura_mm": ("100", "Largura da etiqueta da Zebra, em milímetros, de 20 a 104 (menu Gerar etiqueta)"),
-    "etiqueta_altura_mm": ("50", "Altura da etiqueta da Zebra, em milímetros, de 20 a 300 (menu Gerar etiqueta)"),
+    "etiqueta_largura_mm": ("100", "Largura da etiqueta da Zebra, em milímetros, de 5 a 1000 (menu Gerar etiqueta)"),
+    "etiqueta_altura_mm": ("50", "Altura da etiqueta da Zebra, em milímetros, de 5 a 1000 (menu Gerar etiqueta)"),
     # Modelos .docx de requisição de ensaio do laboratório (envios a prestador), um para tração e outro para Charpy
     "modelo_ensaio_prestador": ("", "Trecho do nome do laboratório que usa os modelos .docx (vazio = botões escondidos)"),
     "modelo_ensaio_arquivo_tracao": ("modelo_tracao.docx", "Arquivo .docx do modelo de tração, na pasta recursos/modelos/"),
