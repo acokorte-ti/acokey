@@ -7,6 +7,9 @@ se cada resultado estiver dentro da faixa do próprio certificado.
 A IA (o mesmo caminho da leitura do RIP-35, app/leitura_foto) só preenche a tabela na tela: o que ela não leu com
 certeza volta em branco e marcado. Quem anexa confere com o papel, e o servidor valida o que foi confirmado. Os limites
 vêm sempre do certificado: o sistema não inventa faixa.
+
+A mesma leitura preenche o formulário da etapa Receb. MP do lote (pedido de 14/12/2026): além da tabela, o nº do
+certificado, a norma e o fornecedor; só os elementos que o formulário tem (parâmetro elementos_quimicos).
 """
 import re
 from decimal import Decimal, InvalidOperation
@@ -37,6 +40,9 @@ o mínimo, o máximo e o resultado.
 - Traço ("-") ou campo vazio: valor vazio e duvida = false.
 - Se um número estiver ilegível, cortado ou borrado, NÃO adivinhe: valor vazio e duvida = true.
 - Em corrida, copie o número do lote/corrida impresso no cabeçalho (vazio se não houver).
+- Em numero, copie o número do certificado; em norma, a norma e o material/grau do aço como estão impressos \
+(ex.: "ASTM A958 - 4330"); em fornecedor, o nome da empresa que emitiu o certificado (fundição ou usina), como \
+aparece no cabeçalho ou no logotipo. Vazio no que não houver.
 - Se o documento não for um certificado de composição química, devolva e_certificado_quimico = false e nenhum \
 elemento.
 - Em observacao, escreva em português, numa frase curta, qualquer problema que a pessoa deva conferir (página \
@@ -60,6 +66,9 @@ class ElementoLido(BaseModel):
 class CertificadoLido(BaseModel):
     e_certificado_quimico: bool
     corrida: str = Field(description="Número do lote/corrida impresso no certificado, como está escrito.")
+    numero: str = Field(description="Número do certificado, como está escrito.")
+    norma: str = Field(description="Norma e material/grau do aço, como estão impressos.")
+    fornecedor: str = Field(description="Empresa que emitiu o certificado (fundição ou usina).")
     elementos: list[ElementoLido]
     observacao: str
 
@@ -127,6 +136,24 @@ def normalizar(lido: CertificadoLido) -> list[dict]:
             continue
         linhas.append({"elemento": nome, **valores, "nao_lidos": nao_lidos})
     return linhas
+
+
+def cabecalho(lido: CertificadoLido) -> dict[str, str]:
+    """Campos do cabeçalho para o formulário de Receb. MP (texto limpo); vazios se o arquivo não for um certificado."""
+    def limpo(texto: str, tamanho: int) -> str:
+        return re.sub(r"\s+", " ", texto or "").strip()[:tamanho] if lido.e_certificado_quimico else ""
+
+    return {"corrida": limpo(lido.corrida, 60), "certificado": limpo(lido.numero, 60), "norma": limpo(lido.norma, 120),
+            "fornecedor": limpo(lido.fornecedor, 120)}  # fmt: skip
+
+
+def para_formulario(linhas: list[dict], elementos_formulario: list[str]) -> tuple[list[dict], list[str]]:
+    """Separa o que foi lido entre os elementos do formulário (com a grafia dele, na ordem dele) e os que ele não tem."""
+    por_nome = {linha["elemento"].lower(): linha for linha in linhas}
+    dentro = [{**por_nome[el.lower()], "elemento": el} for el in elementos_formulario if el.lower() in por_nome]
+    conhecidos = {el.lower() for el in elementos_formulario}
+    fora = [linha["elemento"] for linha in linhas if linha["elemento"].lower() not in conhecidos and linha["resultado"]]
+    return dentro, fora
 
 
 # ---------------------------------------------------------------- conferência do que a pessoa confirmou

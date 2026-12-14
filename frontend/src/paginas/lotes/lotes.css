@@ -256,6 +256,62 @@ input.lt-valor-fora {
   font-weight: 600;
 }
 
+/* Campo que a leitura do certificado não leu com certeza: a pessoa digita olhando o papel */
+input.lt-valor-nao-lido {
+  border-color: var(--erro);
+  background: var(--erro-fundo);
+}
+
+input.lt-valor-nao-lido::placeholder {
+  color: var(--erro);
+}
+
+/* Receb. MP: preencher o formulário pela leitura do certificado químico */
+.lt-cert-leitura {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 14px;
+  border: 1px solid var(--borda);
+  border-radius: 8px;
+  background: var(--superficie-2);
+}
+
+.lt-cert-leitura legend {
+  padding: 0 6px;
+  font-weight: 600;
+}
+
+.lt-cert-leitura .dica {
+  margin: 0;
+}
+
+.lt-cert-opcoes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lt-cert-opcoes label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.lt-cert-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.lt-cert-acoes:empty {
+  display: none;
+}
+
 .lt-res {
   display: inline-block;
   min-width: 48px;

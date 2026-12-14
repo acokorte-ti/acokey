@@ -514,7 +514,8 @@ def test_ler_certificado_com_a_ia_preenche_a_tabela_para_conferir(qualidade, db,
     def valor(texto, duvida=False):
         return certificado_quimico.ValorLido(valor=texto, duvida=duvida)
 
-    lido = certificado_quimico.CertificadoLido(e_certificado_quimico=True, corrida="Z901/26", observacao="", elementos=[
+    lido = certificado_quimico.CertificadoLido(e_certificado_quimico=True, corrida="Z901/26", numero="", norma="", fornecedor="",
+                                           observacao="", elementos=[
         certificado_quimico.ElementoLido(elemento="%C", minimo=valor("0,10"), maximo=valor("0,20"), resultado=valor("0,150%")),
         certificado_quimico.ElementoLido(elemento="Si", minimo=valor("0,30"), maximo=valor("0,60"), resultado=valor("", True)),
         certificado_quimico.ElementoLido(elemento="V", minimo=valor("-"), maximo=valor("-"), resultado=valor("-")),

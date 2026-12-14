@@ -13,7 +13,8 @@ import { useAvisos } from '../../lib/avisos';
 import { useSessao } from '../../lib/sessao';
 import { enterVaiParaProximo } from '../../lib/teclado';
 import { codigoLaser, dentro, fmt, lerCurva, lerLeituras, num, tempoNoPatamar, tokens } from './calculos';
-import type { PaginaEtapaDados, RespostaRegistro } from './tipos';
+import { LeituraCertificado } from './LeituraCertificado';
+import type { PaginaEtapaDados, RespostaLeituraCertificadoEtapa, RespostaRegistro } from './tipos';
 
 type Linha = Record<string, string>;
 interface Campos {
@@ -250,7 +251,7 @@ function TabelaEditavel({
   );
 }
 
-function celula(valor: string, aoMudar: (v: string) => void, rotulo: string, opcoes: { numero?: boolean; estado?: 'ok' | 'fora' | null; somenteLeitura?: boolean; dica?: string } = {}) {
+function celula(valor: string, aoMudar: (v: string) => void, rotulo: string, opcoes: { numero?: boolean; estado?: 'ok' | 'fora' | 'nao-lido' | null; somenteLeitura?: boolean; dica?: string } = {}) {
   return (
     <td>
       <input
@@ -274,9 +275,28 @@ function trocarLinha(lista: Linha[], indice: number, chave: string, valor: strin
 
 // ---------------------------------------------------------------- composição química (Receb. MP)
 
+const CAMPO_LIDO = { resultado: 'valor', minimo: 'min', maximo: 'max' } as const;
+
 function FormQuimica({ dados, campos, definir }: PropsForm) {
   const elementos = (campos.elementos as Record<string, Linha>) ?? {};
-  const mudar = (el: string, chave: string, valor: string) => definir('elementos', { ...elementos, [el]: { ...(elementos[el] ?? {}), [chave]: valor } });
+  // Campos que a IA não leu com certeza ("C.valor"): ficam em vermelho até a pessoa digitar
+  const [naoLidos, setNaoLidos] = useState<Set<string>>(() => new Set());
+  const mudar = (el: string, chave: string, valor: string) => {
+    definir('elementos', { ...elementos, [el]: { ...(elementos[el] ?? {}), [chave]: valor } });
+    if (naoLidos.has(`${el}.${chave}`)) setNaoLidos((atual) => new Set([...atual].filter((c) => c !== `${el}.${chave}`)));
+  };
+  const naoLido = (el: string, chave: string) => naoLidos.has(`${el}.${chave}`);
+
+  function preencher(r: RespostaLeituraCertificadoEtapa) {
+    if (r.elementos.length > 0) {
+      definir('elementos', Object.fromEntries(r.elementos.map((e) => [e.elemento, { valor: e.resultado, min: e.minimo, max: e.maximo }])));
+      setNaoLidos(new Set(r.elementos.flatMap((e) => e.nao_lidos.map((c) => `${e.elemento}.${CAMPO_LIDO[c]}`))));
+    }
+    if (r.corrida && !texto(campos, 'corrida').trim()) definir('corrida', r.corrida);
+    if (r.certificado) definir('cert', r.certificado);
+    if (r.norma) definir('norma', r.norma);
+    if (r.fornecedor) definir('fornecedor', r.fornecedor);
+  }
   const avaliacao = dados.padroes.elementos.map((el) => {
     const e = elementos[el] ?? {};
     const v = num(e.valor ?? '');
@@ -285,6 +305,7 @@ function FormQuimica({ dados, campos, definir }: PropsForm) {
   const avaliados = avaliacao.filter((a): a is boolean => a !== null);
   return (
     <>
+      <LeituraCertificado dados={dados} aoLer={preencher} />
       <CampoTexto id="f-corrida" rotulo="Corrida nº" chave="corrida" obrigatorio lista="lt-corridas-mp" campos={campos} definir={definir} />
       <datalist id="lt-corridas-mp">
         {dados.corridas_mp.map((c) => (
@@ -303,9 +324,9 @@ function FormQuimica({ dados, campos, definir }: PropsForm) {
           return (
             <tr key={el}>
               <th scope="row">{el}</th>
-              {celula(e.valor ?? '', (v) => mudar(el, 'valor', v), `Valor de ${el}`, { numero: true, estado })}
-              {celula(e.min ?? '', (v) => mudar(el, 'min', v), `Mínimo de ${el}`, { numero: true })}
-              {celula(e.max ?? '', (v) => mudar(el, 'max', v), `Máximo de ${el}`, { numero: true })}
+              {celula(e.valor ?? '', (v) => mudar(el, 'valor', v), `Valor de ${el}`, naoLido(el, 'valor') ? { numero: true, estado: 'nao-lido', dica: 'não lido' } : { numero: true, estado })}
+              {celula(e.min ?? '', (v) => mudar(el, 'min', v), `Mínimo de ${el}`, naoLido(el, 'min') ? { numero: true, estado: 'nao-lido', dica: 'não lido' } : { numero: true })}
+              {celula(e.max ?? '', (v) => mudar(el, 'max', v), `Máximo de ${el}`, naoLido(el, 'max') ? { numero: true, estado: 'nao-lido', dica: 'não lido' } : { numero: true })}
               <td>
                 <Resultado ok={avaliacao[i]} />
               </td>

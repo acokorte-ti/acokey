@@ -8,7 +8,7 @@ import pytest
 from conftest import lote_exemplo
 from sqlalchemy import select
 
-from app import fluxo, parametros
+from app import certificado_quimico, fluxo, leitura_foto, parametros
 from app.models import (
     Anexo,
     Auditoria,
@@ -215,6 +215,64 @@ def test_quimica_grava_corrida_e_fica_pendente_sem_certificado(cliente, como, db
     assert report["tabelas"][0]["linhas"][0] == ["C", "0.4", "0.28", "0.33", "FORA"]
     assert _registrar(inspetor, csrf, lote.id, "receb_mp", {"elementos": []}).status_code == 422
 
+
+
+def test_ler_certificado_da_etapa_preenche_o_formulario_de_receb_mp(cliente, como, db, monkeypatch):
+    lote = _lote(db, corrida="M999/26")
+    inspetor, csrf = como(modulos=["qualidade"])
+    caminho = f"/api/lotes/{lote.id}/etapas/receb_mp/certificado/ler"
+    arquivo = {"arquivo": ("certificado.pdf", PDF, "application/pdf")}
+    assert inspetor.get(f"/api/lotes/{lote.id}/etapas/receb_mp").json()["leitura_ia"] is False
+    r = inspetor.post(caminho, files=arquivo, headers=_h(csrf))
+    assert r.status_code == 503 and "à mão" in r.json()["detail"]  # sem credenciais, a leitura fica desligada
+
+    def valor(texto, duvida=False):
+        return certificado_quimico.ValorLido(valor=texto, duvida=duvida)
+
+    lido = certificado_quimico.CertificadoLido(
+        e_certificado_quimico=True, corrida="Z901/26", numero=" 0001/26 ", norma="ASTM A958 - 4330", fornecedor="FUNDIÇÃO EXEMPLO",
+        observacao="", elementos=[
+            certificado_quimico.ElementoLido(elemento="Si", minimo=valor("0,30"), maximo=valor("0,60"), resultado=valor("", True)),
+            certificado_quimico.ElementoLido(elemento="%C", minimo=valor("0,28"), maximo=valor("0,33"), resultado=valor("0,295%")),
+            certificado_quimico.ElementoLido(elemento="V", minimo=valor("-"), maximo=valor("-"), resultado=valor("-")),
+            certificado_quimico.ElementoLido(elemento="Nb", minimo=valor("-"), maximo=valor("-"), resultado=valor("0,01")),
+        ],
+    )  # fmt: skip
+    lidos = []
+    monkeypatch.setattr(leitura_foto, "disponivel", lambda: True)
+    monkeypatch.setattr(certificado_quimico, "ler", lambda conteudo, extensao: lidos.append((conteudo, extensao)) or lido)
+    assert inspetor.get(f"/api/lotes/{lote.id}/etapas/receb_mp").json()["leitura_ia"] is True
+    assert inspetor.post(caminho, headers=_h(csrf)).status_code == 422  # sem documento nem arquivo
+
+    r = inspetor.post(caminho, files=arquivo, headers=_h(csrf))
+    assert r.status_code == 200, r.text
+    resposta = r.json()
+    assert resposta["elementos"] == [  # na ordem e na grafia do formulário; coluna só com traços fica de fora
+        {"elemento": "C", "minimo": "0,28", "maximo": "0,33", "resultado": "0,295", "nao_lidos": []},
+        {"elemento": "Si", "minimo": "0,30", "maximo": "0,60", "resultado": "", "nao_lidos": ["resultado"]},
+    ]
+    assert (resposta["corrida"], resposta["certificado"], resposta["norma"], resposta["fornecedor"]) == (
+        "Z901/26", "0001/26", "ASTM A958 - 4330", "FUNDIÇÃO EXEMPLO")  # fmt: skip
+    assert resposta["nao_lidos"] == 1 and lidos[-1] == (PDF, ".pdf")
+    assert "diferente da corrida do lote (M999/26)" in resposta["aviso"] and "%Nb" in resposta["aviso"]
+
+    # Documento já anexado à etapa: lê o arquivo guardado
+    assert _anexar(inspetor, csrf, lote.id, "receb_mp", "cert-corrida.pdf").status_code == 201
+    anexo = db.scalar(select(Anexo).where(Anexo.lote_id == lote.id, Anexo.etapa == "receb_mp"))
+    r = inspetor.post(caminho, data={"anexo_id": str(anexo.id)}, headers=_h(csrf))
+    assert r.status_code == 200 and lidos[-1] == (PDF, ".pdf")
+    outro = _lote(db, etapa="dureza", numero="26-4-900002", op="900002")
+    assert inspetor.post(f"/api/lotes/{outro.id}/etapas/receb_mp/certificado/ler", data={"anexo_id": str(anexo.id)},
+                         headers=_h(csrf)).status_code == 404  # anexo de outro lote  # fmt: skip
+    assert inspetor.post(f"/api/lotes/{lote.id}/etapas/dureza/certificado/ler", files=arquivo, headers=_h(csrf)).status_code == 422
+
+    auditorias = list(db.scalars(select(Auditoria).where(Auditoria.acao == "LER_CERTIFICADO").order_by(Auditoria.id)))
+    assert len(auditorias) == 2 and auditorias[1].lote_id == lote.id and auditorias[1].detalhes["anexo_id"] == anexo.id
+    assert db.scalar(select(Registro).where(Registro.lote_id == lote.id)) is None  # ler não grava registro
+
+    monkeypatch.setattr(certificado_quimico, "ler", lambda conteudo, extensao: lido.model_copy(update={"e_certificado_quimico": False}))
+    resposta = inspetor.post(caminho, files=arquivo, headers=_h(csrf)).json()
+    assert resposta["elementos"] == [] and resposta["certificado"] == "" and "não parece ser um certificado" in resposta["aviso"]
 
 def test_tracao_pendente_sem_validacao_e_charpy(cliente, como, db):
     _espec_pin(db)
@@ -528,6 +586,7 @@ def test_mapa_e_detalhe_do_lote(cliente, como, db):
         ("post", "/api/lotes/{id}/etapas/receb_mp/registros", {"json": {"campos": {}}}),
         ("post", "/api/lotes/{id}/etapas/receb_mp/aprovar-por-anexo", {"json": {}}),
         ("post", "/api/lotes/{id}/etapas/receb_mp/anexos", {"files": [("arquivos", ("a.pdf", PDF, "application/pdf"))]}),
+        ("post", "/api/lotes/{id}/etapas/receb_mp/certificado/ler", {"data": {"anexo_id": "1"}}),
         ("post", "/api/lotes/{id}/etapas/visual/fotos-registro", {"files": [("fotos", ("a.png", PNG, "image/png"))]}),
         ("post", "/api/lotes/{id}/avancar", {"json": {}}),
         ("post", "/api/lotes/{id}/importar", {"files": [("arquivos", ("1-a.pdf", PDF, "application/pdf"))]}),

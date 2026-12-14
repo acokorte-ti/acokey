@@ -271,6 +271,13 @@ a leitura começa sozinha quando a pessoa marca qual arquivo é o certificado (p
 Máx. e Resultado de cada elemento para conferir; "Ler o certificado de novo" repete. Trocar ou desmarcar o arquivo
 cancela a leitura em andamento. Auditoria: `LER_CERTIFICADO`.
 
+A mesma leitura está no formulário da etapa **Receb. MP** do lote ("Preencher pelo certificado", pedido de 14/12/2026):
+marcar um documento já anexado à etapa, ou escolher um arquivo do computador (só lido, não anexado), preenche corrida
+(se estiver vazia), fornecedor, nº do certificado, norma e Valor / Mín. / Máx. dos elementos que o formulário tem
+(parâmetro `elementos_quimicos`; o que o certificado traz a mais vira aviso). O que não foi lido fica em vermelho, e o
+registro só é gravado quando a pessoa salva (`POST /lotes/{id}/etapas/receb_mp/certificado/ler`; auditoria
+`LER_CERTIFICADO` com o lote).
+
 ## Peso na ordem de faturamento (pedido da Qualidade, 11/12/2026)
 
 A OF voltou a ter peso líquido e bruto (tela, detalhe e PDF), com a mesma conta do envio para revestimento: peso de uma

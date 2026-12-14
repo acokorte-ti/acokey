@@ -21,13 +21,15 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app import ciclo_lote, fluxo, formularios, parametros
+from app import certificado_quimico, ciclo_lote, fluxo, formularios, leitura_foto, parametros
 from app import desenhos as cadastro_desenhos
 from app.arquivos import (
     DOCUMENTOS,
     IMAGENS,
+    caminho_seguro,
     copiar_arquivo,
     em_ordem_do_databook,
+    ler_upload,
     nome_seguro,
     resposta_arquivo,
     salvar_upload,
@@ -263,6 +265,7 @@ def ver_etapa(lote_id: int, chave: str, sub: str = "", ctx: Contexto = Depends(Q
         "equipamentos": ciclo_lote.equipamentos(db) if etapa.formulario in ("dureza", "dim", "tt") else [],
         "corridas_mp": corridas_mp,
         "certificados_corrida": certificados_corrida,
+        "leitura_ia": etapa.formulario == "quimica" and leitura_foto.disponivel(),
         "envios": ciclo_lote.envios_da_etapa(db, lote, chave),
         "padroes": {
             "ano": hoje.year, "trimestre": (hoje.month - 1) // 3 + 1, "laser_formato": laser_formato,
@@ -578,6 +581,75 @@ def trocar_ensaio_do_anexo(anexo_id: int, corpo: CorpoEnsaio, ctx: Contexto = De
             lote_id=lote.id)  # fmt: skip
     db.commit()
     return _anexo_json(anexo)
+
+
+# ---------------------------------------------------------------- certificado químico lido pela IA (Receb. MP)
+
+
+@rota.post("/lotes/{lote_id}/etapas/{chave}/certificado/ler")
+def ler_certificado_da_etapa(
+    lote_id: int,
+    chave: str,
+    anexo_id: int | None = Form(None),  # documento já anexado à etapa...
+    arquivo: UploadFile | None = File(None),  # ...ou arquivo escolhido no computador (não é anexado)
+    ctx: Contexto = Depends(REGISTRO),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Lê o certificado de composição química com a IA e devolve o formulário de Receb. MP preenchido para conferir.
+
+    Pedido de 14/12/2026 (a mesma leitura da matéria-prima). Nada é gravado aqui além da auditoria da leitura: a
+    pessoa confere com o papel e grava o registro pelo formulário, que o servidor valida como sempre.
+    """
+    lote = buscar_lote(db, lote_id)
+    etapa = _etapa(chave)
+    _aplicavel(etapa, lote)
+    if etapa.formulario != "quimica":
+        raise HTTPException(422, "A leitura do certificado químico só existe na etapa de recebimento de matéria-prima.")
+    if not leitura_foto.disponivel():
+        raise HTTPException(503, "A leitura automática não está ligada neste servidor. Preencha a composição à mão.")
+    if anexo_id is not None:
+        anexo = db.get(Anexo, anexo_id)
+        if not anexo or anexo.lote_id != lote.id or anexo.etapa != chave or anexo.removido_em:
+            raise HTTPException(404, "Documento não encontrado nesta etapa.")
+        caminho = caminho_seguro(anexo.arquivo)
+        extensao = caminho.suffix.lower() if caminho else ""
+        if not caminho or not caminho.is_file() or extensao not in DOCUMENTOS:
+            raise HTTPException(422, "Este documento não pode ser lido: use um PDF, JPG ou PNG do certificado.")
+        conteudo, nome = caminho.read_bytes(), anexo.nome
+    elif arquivo is not None and arquivo.filename:
+        conteudo, nome, extensao = ler_upload(arquivo, DOCUMENTOS)
+    else:
+        raise HTTPException(422, "Escolha o certificado: um documento desta etapa ou um arquivo do computador.")
+    elementos = _elementos(db)
+    corrida_do_lote = lote.corrida or ""
+    db.commit()  # nada pendente: só devolve a conexão ao pool enquanto a IA lê (até 100 s)
+    try:
+        lido = certificado_quimico.ler(conteudo, extensao)
+    except leitura_foto.ErroLeitura as erro:
+        raise HTTPException(erro.status, str(erro)) from erro
+
+    e_certificado = lido.e_certificado_quimico
+    linhas, fora = certificado_quimico.para_formulario(certificado_quimico.normalizar(lido) if e_certificado else [], elementos)
+    cabecalho = certificado_quimico.cabecalho(lido)
+    nao_lidos = sum(len(linha["nao_lidos"]) for linha in linhas)
+    auditar(db, ctx, "LER_CERTIFICADO", "lote", lote.id,
+            {"etapa": chave, "arquivo": nome, "anexo_id": anexo_id, "certificado_quimico": e_certificado,
+             "corrida_lida": cabecalho["corrida"], "elementos": linhas, "nao_lidos": nao_lidos}, lote_id=lote.id)  # fmt: skip
+    db.commit()
+
+    avisos = []
+    if not e_certificado:
+        avisos.append("O arquivo não parece ser um certificado de composição química.")
+    elif not linhas:
+        avisos.append("Nenhum elemento do formulário foi encontrado no certificado.")
+    if e_certificado and corrida_do_lote and certificado_quimico.mesma_corrida(cabecalho["corrida"], corrida_do_lote) is False:
+        avisos.append(f"A corrida impressa no certificado ({cabecalho['corrida']}) é diferente da corrida do lote "
+                      f"({corrida_do_lote}): confira se é o certificado certo.")  # fmt: skip
+    if fora:
+        avisos.append(f"O certificado também traz {', '.join('%' + f for f in fora)}, que não está na tabela do formulário.")
+    if lido.observacao.strip():
+        avisos.append(f"Observação da leitura: {lido.observacao.strip()[:300]}")
+    return {**cabecalho, "elementos": linhas, "nao_lidos": nao_lidos, "aviso": " ".join(avisos)}
 
 
 @rota.post("/lotes/{lote_id}/importar-certificado-mp", status_code=201)

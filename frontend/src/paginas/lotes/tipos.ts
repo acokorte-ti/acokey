@@ -189,6 +189,8 @@ export interface PaginaEtapaDados {
   equipamentos: EquipamentoCadastrado[];
   corridas_mp: { corrida: string; nf_entrada: string; fornecedor: string; tipo_destino: string; status: string }[];
   certificados_corrida: number;
+  /** Receb. MP: a IA pode ler o certificado de composição química e preencher o formulário. */
+  leitura_ia: boolean;
   envios: EnvioDaEtapa[];
   padroes: {
     ano: number;
@@ -200,6 +202,17 @@ export interface PaginaEtapaDados {
     parafusos: string;
     ciclos_tt: string[];
   };
+}
+
+/** Leitura do certificado químico na etapa Receb. MP (só os elementos que o formulário tem). */
+export interface RespostaLeituraCertificadoEtapa {
+  corrida: string;
+  certificado: string;
+  norma: string;
+  fornecedor: string;
+  elementos: { elemento: string; minimo: string; maximo: string; resultado: string; nao_lidos: ('minimo' | 'maximo' | 'resultado')[] }[];
+  nao_lidos: number;
+  aviso: string;
 }
 
 export interface RespostaRegistro {
