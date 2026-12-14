@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Faixa } from '../../componentes/Estados';
 import { enviarArquivos, ErroApi, mensagemDeErro } from '../../lib/api';
 import type { CampoComposicao, ElementoConferido, RespostaLeituraCertificado, StatusElemento } from './tipos';
@@ -169,18 +169,33 @@ interface PropsCertificado {
   desabilitado: boolean;
 }
 
-/** Tabela editável do certificado marcado, com o botão de leitura pela IA. */
+/**
+ * Tabela editável do certificado marcado. Com a leitura ligada, a IA lê o arquivo assim que ele é marcado como
+ * certificado (pedido de 14/12/2026) e preenche a tabela; o botão lê de novo.
+ */
 export function ConferenciaCertificado({ corridaId, arquivo, leituraLigada, linhas, aoMudar, desabilitado }: PropsCertificado) {
   const [lendo, setLendo] = useState(false);
   const [resultado, setResultado] = useState<{ tipo: 'sucesso' | 'alerta' | 'erro'; texto: string } | null>(null);
   const bloqueado = desabilitado || lendo;
+  // Leitura em andamento: trocar o certificado marcado (ou desmarcar) cancela, e a resposta antiga não preenche nada.
+  const leitura = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (!leituraLigada) return;
+    void ler();
+    return () => leitura.current?.abort();
+  }, [arquivo, leituraLigada]); // só quando muda o arquivo marcado
 
   async function ler() {
-    if (bloqueado) return;
+    leitura.current?.abort();
+    const controle = new AbortController();
+    leitura.current = controle;
     setLendo(true);
     setResultado(null);
     try {
-      const r = await enviarArquivos<RespostaLeituraCertificado>(`/materia-prima/${corridaId}/certificado/ler`, { arquivo });
+      const r = await enviarArquivos<RespostaLeituraCertificado>(`/materia-prima/${corridaId}/certificado/ler`, { arquivo },
+        { sinal: controle.signal });
+      if (controle.signal.aborted) return;
       if (r.elementos.length === 0) {
         setResultado({ tipo: 'alerta', texto: r.aviso || 'Nenhum elemento foi encontrado no certificado. Digite a tabela.' });
         return;
@@ -195,9 +210,13 @@ export function ConferenciaCertificado({ corridaId, arquivo, leituraLigada, linh
       if (r.aviso) partes.push(r.aviso);
       setResultado({ tipo: r.nao_lidos > 0 || r.aviso ? 'alerta' : 'sucesso', texto: partes.join(' ') });
     } catch (falha) {
+      if (controle.signal.aborted) return;
       setResultado({ tipo: 'erro', texto: falha instanceof ErroApi ? falha.message : mensagemDeErro(falha) });
     } finally {
-      setLendo(false);
+      if (leitura.current === controle) {
+        leitura.current = null;
+        setLendo(false);
+      }
     }
   }
 
@@ -219,7 +238,7 @@ export function ConferenciaCertificado({ corridaId, arquivo, leituraLigada, linh
       {leituraLigada ? (
         <div className="mp-cert-acoes">
           <button type="button" className="botao" onClick={() => void ler()} disabled={bloqueado}>
-            {lendo ? 'Lendo o certificado…' : 'Ler o certificado e preencher'}
+            {lendo ? 'Lendo o certificado…' : 'Ler o certificado de novo'}
           </button>
           {lendo && (
             <span className="dica" role="status">

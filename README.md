@@ -255,17 +255,21 @@ Qualidade. O provedor é escolhido no `.env` do servidor (`LEITURA_FOTO_PROVEDOR
 - `anthropic` (padrão): `ANTHROPIC_API_KEY=...`, chave criada no Console da Anthropic, com limite de gasto. Se o
   modelo recusar a foto, a API tenta outro modelo na mesma chamada.
 - `bedrock`: `AWS_REGION` e as chaves (`AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`) de um usuário IAM só com
-  permissão de inferência no Bedrock, ou uma chave de API do Bedrock em `AWS_BEARER_TOKEN_BEDROCK`. Antes, liberar o
-  Claude Opus 5.5 no console do Bedrock (acesso aos modelos). Em `sa-east-1` o Claude roda pelo endpoint global (o
-  pedido pode ser atendido em outra região). O Bedrock não tem a troca de modelo no servidor: se recusar, a pessoa
+  permissão de inferência no Bedrock (ação `bedrock-mantle:CreateInference`), ou uma chave de API do Bedrock em
+  `AWS_BEARER_TOKEN_BEDROCK` (precisa também de `bedrock-mantle:CallWithBearerToken`; a AWS recomenda a chave de longo
+  prazo só para teste, então o usuário IAM é o caminho para o servidor). Antes, liberar o Claude Opus 5.5 no console
+  do Bedrock (acesso aos modelos). Região: `us-east-1` (em 14/12/2026 o Bedrock de `sa-east-1` respondia que o
+  `anthropic.claude-opus-5-5` não existe). O Bedrock não tem a troca de modelo no servidor: se recusar, a pessoa
   digita.
 
 `LEITURA_FOTO_MODELO` troca o modelo (vazio: Claude Opus 5.5 com o nome de cada provedor). Sem as credenciais do
 provedor escolhido, o bloco aparece como desligado e a tabela é digitada.
 Cada leitura fica na auditoria (`LER_FOTO`, com o lote e quantos campos não foram lidos).
 
-O mesmo provedor lê o **certificado de composição química** da matéria-prima (abaixo): o botão "Ler o certificado
-e preencher" aparece quando as credenciais estão no `.env`. Auditoria: `LER_CERTIFICADO`.
+O mesmo provedor lê o **certificado de composição química** da matéria-prima (abaixo). Com as credenciais no `.env`,
+a leitura começa sozinha quando a pessoa marca qual arquivo é o certificado (pedido de 14/12/2026) e preenche Mín.,
+Máx. e Resultado de cada elemento para conferir; "Ler o certificado de novo" repete. Trocar ou desmarcar o arquivo
+cancela a leitura em andamento. Auditoria: `LER_CERTIFICADO`.
 
 ## Peso na ordem de faturamento (pedido da Qualidade, 11/12/2026)
 
