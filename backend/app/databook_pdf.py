@@ -95,6 +95,11 @@ class Resultado:
 
 
 # ----------------------------------------------------------------- utilidades
+def _mb(tamanho: int) -> str:
+    """Bytes em MB como os e-mails e portais contam (1 MB = 1.000.000 bytes), com vírgula: '10,4 MB'."""
+    return f"{tamanho / 1_000_000:.1f} MB".replace(".", ",")
+
+
 def limpar_titulo(nome: str) -> str:
     """'01_Certificado_Composicao_Quimica' -> 'Certificado Composicao Quimica'; tira a extensão de arquivo."""
     nome = Path(nome).stem if Path(nome).suffix.lower() in (PDF_EXT | IMG_EXT) else nome
@@ -365,43 +370,58 @@ def citados_fora_do_lugar(item: str, secoes: list[tuple[str, list[dict]]]) -> li
     return [f"{titulo}/{d['nome']}" for titulo, docs in secoes for d in docs if chave in normalizar(d["nome"])]
 
 
-def comprimir_pdf(pdf: bytes, dpi_max: int = 150, qualidade_jpeg: int = 75, area_min_fracao: float = 0.08) -> bytes:
-    """Reduz o PDF final (comum 10+ MB -> 2-3 MB) para facilitar o envio por e-mail.
+# Níveis de compressão, do mais leve ao mais forte: (dpi das imagens grandes, qualidade JPEG, dpi das fotos pequenas).
+# O databook usa o primeiro; se passar do tamanho máximo, tenta o seguinte (pedido de 17/12/2026: até 10 MB).
+NIVEIS_COMPRESSAO = ((150, 75, 220), (120, 65, 170), (100, 55, 130), (85, 50, 110))
+FILTROS_COMPRIMIDOS = {"FlateDecode", "DCTDecode", "JPXDecode", "CCITTFaxDecode", "JBIG2Decode", "LZWDecode", "RunLengthDecode"}
 
-    Tira objetos repetidos/sem uso, comprime e, principalmente, reamostra para `dpi_max` as imagens grandes
-    (certificados digitalizados em página inteira), recodificando como JPEG. Imagens pequenas (menos de
-    `area_min_fracao` da página: assinaturas, carimbos, logos) ficam como estão, porque o JPEG borra traço fino.
-    Qualquer falha devolve o PDF original: a compressão nunca impede a entrega do databook.
+
+class DatabookGrande(Exception):
+    """Nem a compressão mais forte deixou o databook dentro do tamanho máximo."""
+
+
+def comprimir_pdf(
+    pdf: bytes, dpi_max: int = 150, qualidade_jpeg: int = 75, dpi_pequenas: int = 220, area_min_fracao: float = 0.08
+) -> bytes:
+    """Reduz o PDF final para o envio ao cliente (comum 10+ MB -> 2-3 MB).
+
+    Tira objetos repetidos/sem uso, comprime e reamostra as imagens com resolução além do necessário:
+    - grandes (certificados digitalizados em página inteira): até `dpi_max`, recodificadas como JPEG;
+    - pequenas (menos de `area_min_fracao` da página): fotos de celular num quadro de poucos centímetros chegam a
+      1000 dpi; vão até `dpi_pequenas`. Foto (JPEG ou imagem de milhares de cores) vira JPEG; traço de assinatura,
+      carimbo ou desenho, de poucas cores, é regravado sem perda;
+    - imagem com transparência de verdade (assinatura, logo) fica como está; camada toda opaca é descartada;
+    - imagem gravada sem compressão nenhuma (relatório que embute a foto em formato bruto) é regravada.
+    Cada imagem só é trocada se ficar menor. Qualquer falha devolve o PDF original: a compressão nunca impede a
+    entrega do databook.
     """
     try:
         doc = pymupdf.open(stream=pdf, filetype="pdf")
+        feitas: set[int] = set()
         for page in doc:
             area_pagina = page.rect.width * page.rect.height or 1
-            for img in page.get_images(full=True):
-                xref, pix_w, pix_h = img[0], img[2], img[3]
-                rects = page.get_image_rects(xref)
-                if not rects:
+            imagens = page.get_images(full=True)
+            if not imagens:
+                continue
+            # onde cada imagem é desenhada, numa leitura só por página (get_image_rects por imagem refaz a página toda);
+            # a página pode listar imagem que só outra página desenha
+            caixas: dict[int, pymupdf.Rect] = {}
+            for desenho in page.get_image_info(xrefs=True):
+                caixas.setdefault(desenho["xref"], pymupdf.Rect(desenho["bbox"]))
+            for img in imagens:
+                xref, smask, pix_w, filtro = img[0], img[1], img[2], img[8]
+                r = caixas.get(xref)
+                if xref in feitas or r is None or r.width <= 0 or r.height <= 0:
                     continue
-                r = rects[0]
-                disp_w_pol = r.width / 72
-                if disp_w_pol <= 0 or r.height <= 0:
+                feitas.add(xref)
+                pequena = (r.width * r.height) / area_pagina < area_min_fracao
+                dpi_atual = pix_w / (r.width / 72)
+                limite = dpi_pequenas if pequena else dpi_max
+                sem_compressao = not (set(filtro.split()) & FILTROS_COMPRIMIDOS) if filtro else True
+                if dpi_atual <= limite and not sem_compressao:
                     continue
-                if (r.width * r.height) / area_pagina < area_min_fracao:
-                    continue  # assinatura/selo/logo: preserva
-                dpi_atual = pix_w / disp_w_pol
-                if dpi_atual <= dpi_max:
-                    continue
-                fator = dpi_max / dpi_atual
-                novo_w, novo_h = max(1, int(pix_w * fator)), max(1, int(pix_h * fator))
                 try:
-                    info = doc.extract_image(xref)
-                    pil_img = Image.open(io.BytesIO(info["image"]))
-                    if pil_img.mode in ("RGBA", "P", "CMYK", "LA"):
-                        pil_img = pil_img.convert("RGB")
-                    pil_img = pil_img.resize((novo_w, novo_h), Image.Resampling.LANCZOS)
-                    buf = io.BytesIO()
-                    pil_img.save(buf, format="JPEG", quality=qualidade_jpeg, optimize=True)
-                    page.replace_image(xref, stream=buf.getvalue())
+                    _trocar_imagem(doc, page, xref, pequena, smask, min(1.0, limite / dpi_atual), qualidade_jpeg)
                 except Exception:
                     continue  # imagem de formato raro: mantém a original
         saida = doc.tobytes(garbage=4, deflate=True, clean=True)
@@ -409,6 +429,48 @@ def comprimir_pdf(pdf: bytes, dpi_max: int = 150, qualidade_jpeg: int = 75, area
     except Exception:
         return pdf
     return saida if len(saida) < len(pdf) else pdf
+
+
+def _trocar_imagem(doc, page, xref: int, pequena: bool, smask: int, fator: float, qualidade_jpeg: int) -> None:
+    if smask and _transparente(doc, smask):
+        return  # assinatura ou logo com transparência de verdade: fica como está
+    info = doc.extract_image(xref)
+    pil_img = Image.open(io.BytesIO(info["image"]))
+    if pil_img.mode not in ("RGB", "L"):
+        pil_img = pil_img.convert("RGB")
+    if fator < 1:
+        novo = (max(1, int(pil_img.width * fator)), max(1, int(pil_img.height * fator)))
+        pil_img = pil_img.resize(novo, Image.Resampling.LANCZOS)
+    # foto: JPEG de origem ou milhares de cores; traço (assinatura, carimbo, desenho) tem poucas cores
+    foto = info["ext"] in ("jpg", "jpeg", "jpx") or pil_img.getcolors(maxcolors=2048) is None
+    buf = io.BytesIO()
+    if pequena and not foto:
+        pil_img.save(buf, format="PNG")  # traço fino: sem perda
+    else:
+        pil_img.save(buf, format="JPEG", quality=min(90, qualidade_jpeg + 10) if pequena else qualidade_jpeg, optimize=True)
+    antes = len(doc.xref_stream_raw(xref) or b"") + (len(doc.xref_stream_raw(smask) or b"") if smask else 0)
+    if len(buf.getvalue()) < antes:
+        page.replace_image(xref, stream=buf.getvalue())
+        if smask and doc.xref_get_key(xref, "SMask")[0] != "null":
+            doc.xref_set_key(xref, "SMask", "null")  # a camada era toda opaca: não faz falta
+
+
+def _transparente(doc, smask: int) -> bool:
+    """A camada de transparência tem algum ponto transparente? Relatório que embute foto costuma mandar uma camada
+    toda opaca, que só pesa."""
+    mascara = Image.open(io.BytesIO(doc.extract_image(smask)["image"])).convert("L")
+    return mascara.getextrema()[0] < 255
+
+
+def comprimir_ate(pdf: bytes, limite: int | None) -> bytes:
+    """Comprime no nível mais leve que deixe o PDF com até `limite` bytes; sem limite, só o primeiro nível.
+    Devolve o menor resultado: quem chama confere se coube."""
+    menor = pdf
+    for dpi, qualidade, dpi_pequenas in NIVEIS_COMPRESSAO:
+        menor = min(menor, comprimir_pdf(pdf, dpi, qualidade, dpi_pequenas), key=len)
+        if limite is None or len(menor) <= limite:
+            break
+    return menor
 
 
 # ----------------------------------------------------------------- montagem
@@ -420,8 +482,10 @@ def montar(
     pagina_separadora: bool = True,
     numerar_paginas: bool = True,
     indice_simples: bool = True,
+    limite_bytes: int | None = None,
 ) -> Resultado:
-    """Monta o databook. Levanta SemDocumentos se nenhum documento puder entrar."""
+    """Monta o databook. Levanta SemDocumentos se nenhum documento puder entrar e DatabookGrande se, mesmo com a
+    compressão mais forte, o PDF passar de `limite_bytes` (a mensagem cita os documentos mais pesados)."""
     # 1) abre os documentos de cada seção; arquivo com problema fica de fora e vira alerta
     abertas: list[tuple[str, list[dict]]] = []
     problemas: list[str] = []
@@ -431,7 +495,8 @@ def montar(
         for d in s.documentos:
             try:
                 reader = abrir_documento(d.caminho)
-                docs.append({"titulo": d.titulo, "nome": d.nome, "reader": reader, "paginas": len(reader.pages)})
+                docs.append({"titulo": d.titulo, "nome": d.nome, "reader": reader, "paginas": len(reader.pages),
+                             "bytes": d.caminho.stat().st_size if d.caminho else 0})  # fmt: skip
             except Exception as e:  # arquivo corrompido, com senha etc.
                 problemas.append(f"{s.titulo}/{d.nome}: {e}")
         if docs:
@@ -502,7 +567,15 @@ def montar(
     buf = io.BytesIO()
     w.write(buf)
     bruto = buf.getvalue()
-    final = comprimir_pdf(bruto)
+    final = comprimir_ate(bruto, limite_bytes)
+    if limite_bytes is not None and len(final) > limite_bytes:
+        pesados = sorted((d for _, docs in abertas for d in docs), key=lambda d: d["bytes"], reverse=True)[:3]
+        lista = "; ".join(f"{d['nome']} ({_mb(d['bytes'])})" for d in pesados)
+        raise DatabookGrande(
+            f"o databook ficou com {_mb(len(final))}, acima do limite de {_mb(limite_bytes)}, mesmo com a compressão mais "
+            f"forte. Os documentos mais pesados são: {lista}. Reduza esses arquivos (por exemplo, digitalize de novo com "
+            "resolução menor) e gere outra vez."
+        )
 
     # 5) relatório de conferência (como o do antigo; [FALTA] olha a seção e [LUGAR] aponta o anexo fora do lugar)
     alertas = []

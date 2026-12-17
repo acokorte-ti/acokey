@@ -33,7 +33,7 @@ from app import fluxo, parametros
 from app.arquivos import DOCUMENTOS, caminho_seguro, em_ordem_do_databook, nome_seguro, resposta_arquivo
 from app.conferencia_databook import conferir_databook
 from app.config import FUSO, agora_local, config
-from app.databook_pdf import Capa, Documento, Secao, SemDocumentos, limpar_titulo, montar
+from app.databook_pdf import Capa, DatabookGrande, Documento, Secao, SemDocumentos, limpar_titulo, montar
 from app.db import get_db
 from app.estado import estado_lotes
 from app.historico import registrar_evento
@@ -249,6 +249,15 @@ def secoes_do_lote(db: Session, lote: Lote) -> tuple[list[Secao], list[str]]:
                           for a in em_ordem_do_databook(por_arquivo.values(), nome_seguro)]  # fmt: skip
             secoes.append(Secao(limpar_titulo(pasta), documentos))
     return secoes, checklist
+
+
+def tamanho_maximo(db: Session) -> int:
+    """Tamanho máximo do databook, em bytes (parâmetro em MB; 1 MB = 1.000.000 bytes). Valor inválido vale 10 MB."""
+    try:
+        mb = float(parametros.ler(db, "databook_tamanho_max_mb").replace(",", "."))
+    except ValueError:
+        mb = 10.0
+    return int((mb if mb > 0 else 10.0) * 1_000_000)
 
 
 def _primeiro_nome(cliente: str) -> str:
@@ -709,6 +718,7 @@ def gerar_databook(lote_id: int, dados: GerarEntrada, ctx: Contexto = Depends(QU
     produto = limpar_texto(dados.produto).strip() or info["produto"]
     data = dados.data_aprovacao.strftime("%d/%m/%Y")
     secoes, checklist = secoes_do_lote(db, lote)
+    limite = tamanho_maximo(db)
     resultado, revisao, nome = None, -1, ""
     for _tentativa in range(5):  # duas pessoas gerando ao mesmo tempo: a segunda fica com a revisão seguinte
         revisao = max(proxima_revisao(lote), revisao + 1)
@@ -722,9 +732,11 @@ def gerar_databook(lote_id: int, dados: GerarEntrada, ctx: Contexto = Depends(QU
             assinatura_aprovado=caminho_assinatura(aprovador), data_aprovacao=data,
         )  # fmt: skip
         try:
-            resultado = montar(capa, secoes, checklist, logo=LOGO)
+            resultado = montar(capa, secoes, checklist, logo=LOGO, limite_bytes=limite)
         except SemDocumentos as erro:
             raise HTTPException(422, f"Não foi possível gerar o databook: {erro} Anexe os documentos nas etapas e tente de novo.") from erro
+        except DatabookGrande as erro:
+            raise HTTPException(422, f"O databook não foi gerado: {erro}") from erro
         base = nome_base(lote.numero, lote.tipo, revisao)
         nome = f"Databook_{base}.pdf"
         if _gravar_novo(f"{pasta_saida(lote.id)}/{nome}", resultado.pdf):

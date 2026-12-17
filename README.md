@@ -206,6 +206,14 @@ O sistema novo já funciona assim; cada item pode ser revertido se a Qualidade p
    palavra no nome do arquivo, em qualquer seção). Um laudo de Charpy anexado no ensaio de tração gera os alertas
    `[FALTA]` e `[LUGAR]`. Na etapa de tração e Charpy, o ensaio de cada arquivo é escolhido ao anexar (com palpite
    pelo nome do arquivo) e o botão "Trocar ensaio" corrige depois.
+10. **Documentos de mesmo nome entram todos no databook** (17/12/2026). O antigo deixava só o mais recente, porque
+    copiava tudo para uma pasta só. Entra uma vez só o mesmo documento (mesmo nome e mesmo conteúdo). A conferência
+    avisa com `[NOME ]`: se um substitui o outro, remova o antigo na etapa.
+11. **Databook de no máximo 10 MB** (17/12/2026, limite do envio ao cliente; parâmetro `databook_tamanho_max_mb`
+    em Administração › Parâmetros, 1 MB = 1.000.000 bytes). A compressão reduz a resolução das imagens (também
+    das fotos pequenas, que chegavam a 1000 dpi, e das gravadas sem compressão), sem mexer em assinatura e logo
+    com transparência. Se passar do limite, tenta níveis mais fortes; se nem o mais forte couber, o databook não é
+    gerado e a mensagem aponta os três documentos mais pesados.
 
 ## Mega (ERP, somente leitura)
 

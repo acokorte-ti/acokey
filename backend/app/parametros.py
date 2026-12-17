@@ -30,6 +30,8 @@ PADROES: dict[str, tuple[str, str]] = {
     "relatorio_tt_item": ("Chaveta {tipo}", "Campo 'Item' do relatório de tratamento térmico"),
     "visual_designacao_pin_box": ("PIN/BOX", "Designação do produto PIN/BOX no relatório de inspeção visual"),
     "visual_designacao_laser_pin_box": ("PIN/BOX", "Designação gravada a laser no PIN/BOX (relatório visual)"),
+    "databook_tamanho_max_mb": ("10", "Tamanho máximo do databook gerado, em MB: o sistema comprime as imagens até caber e, "
+                                "se não couber, não gera e aponta os documentos mais pesados"),
     # Etiqueta da impressora Zebra (menu Gerar etiqueta). Na tela a pessoa pode escolher outro tamanho.
     "etiqueta_largura_mm": ("100", "Largura da etiqueta da Zebra, em milímetros, de 5 a 1000 (menu Gerar etiqueta)"),
     "etiqueta_altura_mm": ("50", "Altura da etiqueta da Zebra, em milímetros, de 5 a 1000 (menu Gerar etiqueta)"),

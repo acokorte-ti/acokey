@@ -14,8 +14,8 @@ from reportlab.pdfgen import canvas
 from sqlalchemy import select
 
 from app import api_databooks, fluxo
-from app.databook_pdf import limpar_titulo, normalizar
-from app.models import Anexo, Auditoria, DatabookEnviado, Evento, OrdemProducao, Registro, Usuario
+from app.databook_pdf import comprimir_ate, comprimir_pdf, limpar_titulo, normalizar
+from app.models import Anexo, Auditoria, DatabookEnviado, Evento, OrdemProducao, Parametro, Registro, Usuario
 
 ARQ_PIN = "Databook_DB-26-4-900001-PIN_Rev0.pdf"
 
@@ -271,6 +271,92 @@ def test_cada_item_do_checklist_esta_no_titulo_da_sua_secao():
     pares = [(pasta, palavra) for pasta, palavra, _ in api_databooks.SECOES_DB] + list(api_databooks.SECOES_POR_TIPO.values())
     for pasta, palavra in pares:
         assert normalizar(palavra) in normalizar(limpar_titulo(pasta)), pasta
+
+
+# ---------------------------------------------------------------- tamanho máximo (10 MB para o cliente)
+
+
+def _foto(largura: int, altura: int) -> bytes:
+    """Foto de celular: ruído não comprime, como uma foto de verdade."""
+    buf = io.BytesIO()
+    canais = [Image.effect_noise((largura, altura), 80) for _ in range(3)]  # colorida: milhares de cores
+    Image.merge("RGB", canais).save(buf, format="JPEG", quality=95)
+    return buf.getvalue()
+
+
+def _assinatura() -> bytes:
+    img = Image.new("RGBA", (1200, 400), (0, 0, 0, 0))
+    for x in range(100, 1100):
+        img.putpixel((x, 200 + (x % 40) - 20), (20, 20, 120, 255))
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def test_compressao_reduz_fotos_pequenas_e_imagem_sem_compressao_e_preserva_assinatura():
+    doc = pymupdf.open()
+    pagina = doc.new_page(width=595, height=842)
+    pagina.insert_image(pymupdf.Rect(40, 40, 184, 148), stream=_foto(2400, 1800))  # 2" de largura: 1200 dpi
+    desenho = Image.new("RGB", (900, 600), "white")
+    for y in range(0, 600, 12):
+        for x in range(900):
+            desenho.putpixel((x, y), (0, 0, 0))
+    buf = io.BytesIO()
+    desenho.save(buf, format="PNG")
+    bruta = pagina.insert_image(pymupdf.Rect(200, 40, 344, 136), stream=buf.getvalue())  # 450 dpi, gravada sem compressão
+    doc.update_stream(bruta, desenho.tobytes(), compress=False)
+    doc.xref_set_key(bruta, "Filter", "null")
+    doc.xref_set_key(bruta, "DecodeParms", "null")
+    pagina.insert_image(pymupdf.Rect(40, 700, 184, 748), stream=_assinatura())  # assinatura com transparência
+    opaca = Image.open(io.BytesIO(_foto(1600, 1000))).convert("RGBA")  # foto com camada de transparência toda opaca
+    buf = io.BytesIO()
+    opaca.save(buf, format="PNG")
+    pagina.insert_image(pymupdf.Rect(200, 700, 344, 790), stream=buf.getvalue())  # 800 dpi
+    original = doc.tobytes()
+
+    menor = comprimir_pdf(original)
+    assert len(menor) < len(original) / 3
+    with pymupdf.open(stream=menor, filetype="pdf") as saida:
+        imagens = saida[0].get_images(full=True)
+    assinatura = [img for img in imagens if img[2] == 1200]
+    assert len(assinatura) == 1 and assinatura[0][1] != 0  # a assinatura ficou como estava, com a transparência
+    resto = [img for img in imagens if img[2] != 1200]
+    assert len(resto) == 3 and all(img[2] <= 441 for img in resto)  # o resto: até 220 dpi num quadro de 2"
+    assert sorted(img[8] for img in resto) == ["DCTDecode", "DCTDecode", "FlateDecode"]  # fotos em JPEG; desenho sem perda
+    assert all(img[1] == 0 for img in resto)  # a camada toda opaca da foto saiu
+
+
+def test_compressao_sobe_de_nivel_ate_caber_no_limite():
+    doc = pymupdf.open()
+    doc.new_page(width=595, height=842).insert_image(pymupdf.Rect(0, 0, 595, 842), stream=_foto(2480, 3508))  # A4, 300 dpi
+    original = doc.tobytes()
+    leve = comprimir_ate(original, None)  # sem limite: só o primeiro nível (150 dpi)
+    assert len(leve) < len(original)
+    assert len(comprimir_ate(original, len(leve) - 1)) <= len(leve) - 1  # um nível mais forte coube
+    assert len(comprimir_ate(original, 1000)) > 1000  # nem o mais forte cabe: devolve o menor e quem chama recusa
+
+
+def test_databook_acima_do_tamanho_maximo_nao_e_gerado(como, db, pasta_arquivos):
+    lote = _lote_pin_completo(db, pasta_arquivos)
+    aprovador = _aprovador(como, db, pasta_arquivos)
+    qualidade, csrf = como(modulos=["qualidade"])
+    assert api_databooks.tamanho_maximo(db) == 10_000_000  # padrão: 10 MB
+    db.add(Parametro(chave="databook_tamanho_max_mb", valor="0,005", alterado_por="teste"))  # 5 mil bytes
+    db.commit()
+    assert api_databooks.tamanho_maximo(db) == 5_000
+
+    r = _gerar(qualidade, csrf, lote.id, aprovador.id)
+    assert r.status_code == 422, r.text
+    detalhe = r.json()["detail"]
+    assert "acima do limite de 0,0 MB" in detalhe and "Os documentos mais pesados são: " in detalhe
+    assert "Reduza esses arquivos" in detalhe
+    assert not (pasta_arquivos / f"lotes/{lote.id}/databook/saida").exists()
+    assert db.scalar(select(Auditoria).where(Auditoria.acao == "GERAR")) is None
+
+    db.get(Parametro, "databook_tamanho_max_mb").valor = "dez"  # valor inválido: vale o padrão
+    db.commit()
+    assert api_databooks.tamanho_maximo(db) == 10_000_000
+    assert _gerar(qualidade, csrf, lote.id, aprovador.id).status_code == 201
 
 
 def test_bloqueios_da_geracao(como, db, pasta_arquivos):
