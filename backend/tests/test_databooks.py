@@ -82,7 +82,9 @@ def _lote_pin_completo(db, pasta):
     _anexar(db, pasta, lote, "lp", "Liquido penetrante.pdf", _pdf("LIQUIDO PENETRANTE", ref))
     _anexar(db, pasta, lote, "fosfato", "Certificado fosfato.pdf", _pdf("CERTIFICADO FOSFATO", ref))
     _anexar(db, pasta, lote, "visual", "Relatorio Visual.pdf", _pdf("VISUAL ANTIGO", ref))
-    _anexar(db, pasta, lote, "visual", "Relatorio Visual.pdf", _pdf("VISUAL NOVO", ref))  # mesmo nome: vale o mais novo
+    visual_novo = _pdf("VISUAL NOVO", ref)
+    _anexar(db, pasta, lote, "visual", "Relatorio Visual.pdf", visual_novo)  # mesmo nome, outro relatório: entram os dois
+    _anexar(db, pasta, lote, "visual", "Relatorio Visual.pdf", visual_novo)  # o mesmo documento de novo: entra uma vez
     _anexar(db, pasta, lote, "visual", "Foto interna.pdf", _pdf("FOTO INTERNA"), apenas_registro=True)
     _anexar(db, pasta, lote, "lp", "Errado.pdf", _pdf("ANEXO REMOVIDO"), removido_em=datetime(2026, 11, 21, 10, 0))
     _anexar(db, pasta, lote, "embalagem", "10-Certificado Parafuso.pdf", _pdf("CERTIFICADO PARAFUSO", ref))
@@ -124,14 +126,17 @@ def test_gera_databook_com_capa_indice_secoes_e_rodape(como, db, pasta_arquivos)
     assert r.status_code == 201, r.text
     resposta = r.json()
     assert resposta["arquivo"] == ARQ_PIN and resposta["revisao"] == 0
-    assert resposta["alertas"] == []
+    assert resposta["alertas"] == [  # os dois relatórios visuais de mesmo nome entram, com aviso para conferir
+        "[NOME ] Inspecao Visual e Marcacao Laser: 2 documentos com o nome 'Relatorio_Visual.pdf' entraram; se um "
+        "substitui o outro, remova o antigo na etapa e gere de novo"
+    ]
 
     pdf = (pasta_arquivos / f"lotes/{lote.id}/databook/saida/{ARQ_PIN}").read_bytes()
     assert pdf.startswith(b"%PDF")
     # cópia na pasta da OP (a antiga DATABOOK\LOTE-OP...) e o relatório de conferência
     assert (pasta_arquivos / f"databooks/LOTE-OP900001-PIN/{ARQ_PIN}").read_bytes() == pdf
     relatorio = (pasta_arquivos / f"lotes/{lote.id}/databook/saida/Relatorio_Conferencia_DB-26-4-900001-PIN_Rev0.txt").read_text("utf-8")
-    assert "ALERTAS" in relatorio and "Nenhum." in relatorio
+    assert "ALERTAS" in relatorio and "[NOME ] Inspecao Visual e Marcacao Laser: 2 documentos" in relatorio
 
     paginas = _paginas(pdf)
     capa = paginas[0]
@@ -149,10 +154,10 @@ def test_gera_databook_com_capa_indice_secoes_e_rodape(como, db, pasta_arquivos)
         assert secao in tudo, secao
     assert "10. Embalagem e Parafusos" in paginas[1] and "CERTIFICADO PARAFUSO" in tudo  # etapa 8 (embalagem) entra
     assert tudo.count("LAUDO LABORATORIO") == 2  # laudo sem subdivisão entra em tração e em Charpy
-    assert "VISUAL NOVO" in tudo and "VISUAL ANTIGO" not in tudo
+    assert tudo.count("VISUAL ANTIGO") == 1 and tudo.count("VISUAL NOVO") == 1
     assert "FOTO INTERNA" not in tudo and "ANEXO REMOVIDO" not in tudo
-    # capa (1) + índice (1) + 10 separadores + 12 páginas de documento (TT tem 2; a foto vira 1 página)
-    assert len(paginas) == 2 + 10 + 12
+    # capa (1) + índice (1) + 10 separadores + 13 páginas de documento (TT tem 2; a foto vira 1 página; 2 relatórios visuais)
+    assert len(paginas) == 2 + 10 + 13
 
     with pymupdf.open(stream=pdf, filetype="pdf") as doc:
         assert len(doc[0].get_images()) == 2  # logo + assinatura digital do aprovador

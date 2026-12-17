@@ -16,6 +16,7 @@ Enviados e desfazer só marca a linha (desfeito_em/por/motivo); o PDF original c
 Funções para outros módulos: `ops_com_databook_enviado`, `databook_enviado` (bloqueio do cancelamento de lote),
 `databooks_pendentes` (alerta do painel: gerado há 3+ dias e não enviado), `concluidos_sem_databook`.
 """
+import hashlib
 import re
 from collections.abc import Iterable
 from datetime import date, datetime
@@ -190,14 +191,31 @@ def _aplica(etapa: str, sub: str, tipo: str, *, opcional: bool = False) -> bool:
     return vale and (sub == "" or sub in e.subs_de(tipo))
 
 
+def _conteudo(anexo: Anexo) -> str:
+    """Impressão digital do arquivo do anexo: iguais byte a byte dão o mesmo valor. Sem o arquivo, o caminho guardado
+    (anexos migrados que apontavam para o mesmo arquivo do antigo contam como um só)."""
+    caminho = caminho_seguro(anexo.arquivo)
+    if caminho is None:
+        return f"caminho:{anexo.arquivo}"
+    resumo = hashlib.sha256()
+    with caminho.open("rb") as arquivo:
+        for bloco in iter(lambda: arquivo.read(1 << 20), b""):
+            resumo.update(bloco)
+    return resumo.hexdigest()
+
+
 def secoes_do_lote(db: Session, lote: Lote) -> tuple[list[Secao], list[str]]:
     """Seções com os documentos anexados nas etapas, na ordem do índice, e o checklist do tipo.
 
     Regras do antigo: só os documentos originais anexados (foto "só registro interno" e anexo removido não entram);
     anexo da etapa sem subdivisão também entra na seção da subdivisão (laudo único de tração + Charpy); dentro da
-    seção, a ordem escolhida na etapa ou, sem ela, a alfabética do nome do arquivo; com o mesmo nome, só o anexo mais
-    recente (o antigo copiava todos para a mesma pasta e o último substituía o anterior). Seção de etapa que não se
-    aplica ao tipo fica de fora.
+    seção, a ordem escolhida na etapa ou, sem ela, a alfabética do nome do arquivo. Seção de etapa que não se aplica
+    ao tipo fica de fora.
+
+    Documentos com o mesmo nome entram todos (correção de 17/12/2026: o antigo copiava tudo para uma pasta só e o último
+    substituía o anterior; aqui o segundo relatório da etapa sumia do databook sem aviso). Entra uma vez só o que é o
+    mesmo documento: mesmo nome e mesmo conteúdo, byte a byte (o anexo da etapa sem subdivisão que casa com várias, o
+    arquivo enviado duas vezes). Para trocar um documento, remova o antigo na etapa.
     """
     anexos = list(db.scalars(
         select(Anexo)
@@ -206,6 +224,7 @@ def secoes_do_lote(db: Session, lote: Lote) -> tuple[list[Secao], list[str]]:
     ))  # fmt: skip
     secoes: list[Secao] = []
     checklist: list[str] = []
+    conteudo: dict[int, str] = {}  # anexo -> impressão digital do arquivo (lido uma vez só)
     for pasta, palavra, itens in SECOES_DB:
         aplicaveis = [(e, s) for e, s in itens if _aplica(e, s, lote.tipo)]
         opcionais = [(e, s) for e, s in itens if _aplica(e, s, lote.tipo, opcional=True)]
@@ -214,18 +233,20 @@ def secoes_do_lote(db: Session, lote: Lote) -> tuple[list[Secao], list[str]]:
         pasta, palavra = SECOES_POR_TIPO.get((lote.tipo, pasta), (pasta, palavra))
         if aplicaveis:  # seção só de etapa opcional entra se tiver documento, sem cobrar no checklist
             checklist.append(palavra)
-        por_nome: dict[str, Anexo] = {}
+        por_arquivo: dict[tuple[str, str], Anexo] = {}
         for etapa, sub in aplicaveis + opcionais:
-            for a in anexos:  # em ordem de envio: com o mesmo nome, o mais recente fica
+            for a in anexos:  # em ordem de envio: o mesmo documento duas vezes, fica o mais recente
                 if a.etapa != etapa or a.sub not in (sub, ""):
                     continue
                 nome = nome_seguro(a.nome)
                 if Path(nome).suffix.lower() not in DOCUMENTOS or nome.startswith((".", "~")):
                     continue
-                por_nome[nome.lower()] = a
-        if por_nome:
+                if a.id not in conteudo:
+                    conteudo[a.id] = _conteudo(a)
+                por_arquivo[(nome.lower(), conteudo[a.id])] = a
+        if por_arquivo:
             documentos = [Documento(nome=nome_seguro(a.nome), caminho=caminho_seguro(a.arquivo))
-                          for a in em_ordem_do_databook(por_nome.values(), nome_seguro)]  # fmt: skip
+                          for a in em_ordem_do_databook(por_arquivo.values(), nome_seguro)]  # fmt: skip
             secoes.append(Secao(limpar_titulo(pasta), documentos))
     return secoes, checklist
 

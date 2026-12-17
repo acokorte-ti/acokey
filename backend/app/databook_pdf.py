@@ -511,6 +511,12 @@ def montar(
         alertas += [f"[LUGAR] {c}: o nome cita '{f_}', confira se foi anexado no lugar certo"
                     for c in citados_fora_do_lugar(f_, abertas)]  # fmt: skip
     alertas += [f"[VAZIA] Seção sem documentos: {v}" for v in vazias]
+    for titulo, docs in abertas:  # entram todos (17/12/2026); se um é a versão corrigida do outro, o antigo deve sair
+        por_nome: dict[str, list[str]] = {}
+        for d in docs:
+            por_nome.setdefault(d["nome"].lower(), []).append(d["nome"])
+        alertas += [f"[NOME ] {titulo}: {len(nomes)} documentos com o nome '{nomes[0]}' entraram; se um substitui o outro, "
+                    "remova o antigo na etapa e gere de novo" for nomes in por_nome.values() if len(nomes) > 1]  # fmt: skip
     alertas += [f"[ERRO ] Arquivo ignorado: {p_}" for p_ in problemas]
     linhas = [f"RELATÓRIO DE CONFERÊNCIA - {capa.numero_documento} Rev. {capa.revisao}",
               f"Gerado em {capa.data}", f"Total de páginas: {total}", ""]  # fmt: skip
